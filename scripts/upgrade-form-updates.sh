@@ -100,8 +100,8 @@ BEGIN
         tbl
       );
       EXECUTE format(
-        'UPDATE %I SET languages_known = ARRAY(
-           SELECT DISTINCT mapped FROM (
+        'UPDATE %I SET languages_known = (
+           SELECT COALESCE(jsonb_agg(DISTINCT mapped ORDER BY mapped), ''[]''::jsonb) FROM (
              SELECT CASE elem
                WHEN ''JUBA_ARABIC'' THEN ''AR''
                WHEN ''ARABIC'' THEN ''AR''
@@ -110,12 +110,11 @@ BEGIN
                WHEN ''SOMALI'' THEN ''SO''
                ELSE elem
              END AS mapped
-             FROM unnest(languages_known) AS elem
+             FROM jsonb_array_elements_text(languages_known) AS elem
            ) s
            WHERE mapped IN (''AR'',''SW'',''HA'',''AM'',''YO'',''OM'',''IG'',''ZU'',''FF'',''LN'',''SO'',''SN'',''MG'')
-           ORDER BY mapped
          )
-         WHERE languages_known IS NOT NULL',
+         WHERE languages_known IS NOT NULL AND jsonb_typeof(languages_known) = ''array''',
         tbl
       );
     END IF;
@@ -126,10 +125,6 @@ SQL
 echo "[upgrade] 4/4 Updating and pruning LANGUAGE & COUNTRY_OF_ORIGIN in Master Data DB..."
 psql_mds <<'SQL'
 BEGIN;
-
-DELETE FROM g2p_list_version_values
-WHERE list_id = 'LANGUAGE'
-  AND value_code NOT IN ('AR','SW','HA','AM','YO','OM','IG','ZU','FF','LN','SO','SN','MG');
 
 DELETE FROM g2p_attribute_values
 WHERE attribute_id = 'LANGUAGE'
@@ -155,21 +150,6 @@ ON CONFLICT (attribute_id, value_id) DO UPDATE SET
   value_display = EXCLUDED.value_display,
   sort_order = EXCLUDED.sort_order;
 
-INSERT INTO g2p_list_version_values (list_id, version_no, value_id, value_code, display, display_i18n, sort_order, status)
-SELECT 'LANGUAGE', lv.version_no, av.value_id, av.value_code, av.value_display, '{}'::jsonb, av.sort_order, 'ACTIVE'
-FROM g2p_attribute_values av
-JOIN g2p_list_versions lv ON lv.list_id = 'LANGUAGE'
-WHERE av.attribute_id = 'LANGUAGE'
-ON CONFLICT (list_id, version_no, value_id) DO UPDATE SET
-  value_code = EXCLUDED.value_code,
-  display = EXCLUDED.display,
-  sort_order = EXCLUDED.sort_order,
-  status = 'ACTIVE';
-
-DELETE FROM g2p_list_version_values
-WHERE list_id = 'COUNTRY_OF_ORIGIN'
-  AND value_code NOT IN ('SSD','COD','SDN','ERI','SOM','OTHER');
-
 DELETE FROM g2p_attribute_values
 WHERE attribute_id = 'COUNTRY_OF_ORIGIN'
   AND value_code NOT IN ('SSD','COD','SDN','ERI','SOM','OTHER');
@@ -187,16 +167,61 @@ ON CONFLICT (attribute_id, value_id) DO UPDATE SET
   value_display = EXCLUDED.value_display,
   sort_order = EXCLUDED.sort_order;
 
-INSERT INTO g2p_list_version_values (list_id, version_no, value_id, value_code, display, display_i18n, sort_order, status)
-SELECT 'COUNTRY_OF_ORIGIN', lv.version_no, av.value_id, av.value_code, av.value_display, '{}'::jsonb, av.sort_order, 'ACTIVE'
-FROM g2p_attribute_values av
-JOIN g2p_list_versions lv ON lv.list_id = 'COUNTRY_OF_ORIGIN'
-WHERE av.attribute_id = 'COUNTRY_OF_ORIGIN'
-ON CONFLICT (list_id, version_no, value_id) DO UPDATE SET
-  value_code = EXCLUDED.value_code,
-  display = EXCLUDED.display,
-  sort_order = EXCLUDED.sort_order,
-  status = 'ACTIVE';
+DO $$
+DECLARE
+  attr text;
+  cur_ver integer;
+  next_ver integer;
+  mismatch_cnt integer;
+BEGIN
+  FOREACH attr IN ARRAY ARRAY['LANGUAGE', 'COUNTRY_OF_ORIGIN']
+  LOOP
+    SELECT current_version_no INTO cur_ver FROM g2p_attributes WHERE attribute_id = attr;
+    IF cur_ver IS NOT NULL THEN
+      SELECT COUNT(*) INTO mismatch_cnt
+      FROM (
+        SELECT value_id, value_code, value_display AS display, sort_order
+        FROM g2p_attribute_values WHERE attribute_id = attr
+        EXCEPT
+        SELECT value_id, value_code, display, sort_order
+        FROM g2p_list_version_values WHERE list_id = attr AND version_no = cur_ver
+      ) diff1;
+      IF mismatch_cnt = 0 THEN
+        SELECT COUNT(*) INTO mismatch_cnt
+        FROM (
+          SELECT value_id, value_code, display, sort_order
+          FROM g2p_list_version_values WHERE list_id = attr AND version_no = cur_ver
+          EXCEPT
+          SELECT value_id, value_code, value_display AS display, sort_order
+          FROM g2p_attribute_values WHERE attribute_id = attr
+        ) diff2;
+      END IF;
+    ELSE
+      mismatch_cnt := 1;
+    END IF;
+
+    IF mismatch_cnt > 0 THEN
+      SELECT COALESCE(MAX(version_no), 0) + 1 INTO next_ver
+      FROM g2p_list_versions WHERE list_id = attr;
+
+      INSERT INTO g2p_list_versions (list_id, version_no, list_code, display, display_i18n, is_hierarchical, status)
+      SELECT attribute_id, next_ver, attribute_code, attribute_display,
+             COALESCE(display_i18n, display_name_i18n), COALESCE(is_hierarchical, false), 'DRAFT'
+      FROM g2p_attributes WHERE attribute_id = attr;
+
+      INSERT INTO g2p_list_version_values (list_id, version_no, value_id, value_code, display, display_i18n, parent_value_code, sort_order, roles, status)
+      SELECT av.attribute_id, next_ver, av.value_id, COALESCE(av.value_code, av.value_id), av.value_display,
+             COALESCE(av.display_name_i18n, '{}'::jsonb), av.parent_value_id, av.sort_order, av.roles, 'ACTIVE'
+      FROM g2p_attribute_values av WHERE av.attribute_id = attr;
+
+      UPDATE g2p_list_versions
+      SET status = 'PUBLISHED', effective_from = NOW(), published_at = NOW()
+      WHERE list_id = attr AND version_no = next_ver;
+
+      UPDATE g2p_attributes SET current_version_no = next_ver WHERE attribute_id = attr;
+    END IF;
+  END LOOP;
+END $$;
 
 COMMIT;
 SQL

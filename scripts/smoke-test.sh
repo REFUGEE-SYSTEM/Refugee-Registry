@@ -55,7 +55,8 @@ token_resp="$(curl -s -X POST \
   -d "client_id=${REFUGEE_KEYCLOAK_CLIENT_ID:-refugee-registry-staff-portal}" \
   -d "username=staff" \
   -d "password=${REFUGEE_DEMO_USER_PASSWORD}")"
-if echo "$token_resp" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('access_token')" 2>/dev/null; then
+staff_token="$(echo "$token_resp" | python3 -c "import sys,json; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null || true)"
+if [[ -n "$staff_token" ]]; then
   pass "Keycloak token issued for 'staff'"
 else
   fail "Keycloak token failed for 'staff': $token_resp"
@@ -82,11 +83,17 @@ tab_cnt="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres}" 
 consent_col_cnt="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d "${REFUGEE_REGISTRY_DB:-refugee_registry_db}" -tAc "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'g2p_register_refugees' AND column_name = 'consent_document_id'")"
 [[ "${consent_col_cnt:-0}" -eq 1 ]] && pass "Column consent_document_id exists on g2p_register_refugees" || fail "Missing consent_document_id column"
 
-lang_cnt="$(curl -s -X POST "http://localhost:${REFUGEE_MDS_PORT:-8250}/v1/master-data/attributes/values" -H "Content-Type: application/json" -d '{"attribute_id":"LANGUAGE"}' | python3 -c "import sys,json; d=json.load(sys.stdin); vals=(d.get('response') or {}).get('values') or d.get('values') or []; print(len(vals))" 2>/dev/null || echo 0)"
-[[ "${lang_cnt:-0}" -eq 13 ]] && pass "MDS LANGUAGE values count=$lang_cnt" || fail "MDS LANGUAGE values unexpected: $lang_cnt"
+lang_codes="$(curl -s -X POST "http://localhost:${REFUGEE_MDS_API_PORT:-8249}/attributes/get_attribute_values" \
+  -H "Authorization: Bearer ${staff_token}" -H "Content-Type: application/json" \
+  -d '{"request_header":{"sender_app_mnemonic":"REGISTRY","sender_app_url":"","request_id":"1","request_timestamp":"2026-01-01T00:00:00Z","instance_id":"1"},"request_body":{"request_payload":{"attribute_id":"LANGUAGE"}}}' \
+  | python3 -c "import sys,json; d=json.load(sys.stdin); vals=((d.get('response_body') or {}).get('response_payload') or {}).get('attribute_values') or []; print(','.join(v['value_code'] for v in sorted(vals, key=lambda x: x.get('sort_order',0))))" 2>/dev/null || true)"
+[[ "$lang_codes" == "AR,SW,HA,AM,YO,OM,IG,ZU,FF,LN,SO,SN,MG" ]] && pass "MDS LANGUAGE values verified (13): $lang_codes" || fail "MDS LANGUAGE values unexpected: '$lang_codes'"
 
-origin_cnt="$(curl -s -X POST "http://localhost:${REFUGEE_MDS_PORT:-8250}/v1/master-data/attributes/values" -H "Content-Type: application/json" -d '{"attribute_id":"COUNTRY_OF_ORIGIN"}' | python3 -c "import sys,json; d=json.load(sys.stdin); vals=(d.get('response') or {}).get('values') or d.get('values') or []; print(len(vals))" 2>/dev/null || echo 0)"
-[[ "${origin_cnt:-0}" -eq 6 ]] && pass "MDS COUNTRY_OF_ORIGIN values count=$origin_cnt" || fail "MDS COUNTRY_OF_ORIGIN values unexpected: $origin_cnt"
+origin_codes="$(curl -s -X POST "http://localhost:${REFUGEE_MDS_API_PORT:-8249}/attributes/get_attribute_values" \
+  -H "Authorization: Bearer ${staff_token}" -H "Content-Type: application/json" \
+  -d '{"request_header":{"sender_app_mnemonic":"REGISTRY","sender_app_url":"","request_id":"1","request_timestamp":"2026-01-01T00:00:00Z","instance_id":"1"},"request_body":{"request_payload":{"attribute_id":"COUNTRY_OF_ORIGIN"}}}' \
+  | python3 -c "import sys,json; d=json.load(sys.stdin); vals=((d.get('response_body') or {}).get('response_payload') or {}).get('attribute_values') or []; print(','.join(v['value_code'] for v in sorted(vals, key=lambda x: x.get('sort_order',0))))" 2>/dev/null || true)"
+[[ "$origin_codes" == "SSD,COD,SDN,ERI,SOM,OTHER" ]] && pass "MDS COUNTRY_OF_ORIGIN values verified (6): $origin_codes" || fail "MDS COUNTRY_OF_ORIGIN values unexpected: '$origin_codes'"
 
 if [[ "${LOAD_SAMPLE_DATA:-true}" == "true" ]]; then
   rf_cnt="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d "${REFUGEE_REGISTRY_DB:-refugee_registry_db}" -tAc "SELECT COUNT(*) FROM g2p_register_refugees")"
