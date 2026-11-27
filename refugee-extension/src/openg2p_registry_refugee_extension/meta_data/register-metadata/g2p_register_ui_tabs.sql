@@ -4,7 +4,8 @@ WHERE "tab_id" IN (
     'refugee_relatives_tab',
     'refugee_addresses_tab',
     'refugee_education_tab',
-    'refugee_occupation_tab'
+    'refugee_occupation_tab',
+    'refugee_distribution_auth_tab'
 );
 
 INSERT INTO "public"."g2p_register_ui_tabs" ("tab_id","register_id","tab_label","tab_order","is_active") VALUES
@@ -14,9 +15,8 @@ INSERT INTO "public"."g2p_register_ui_tabs" ("tab_id","register_id","tab_label",
 ('refugee_specific_needs_tab','a0000000-0000-0000-0000-000000000002','refugee_specific_needs_tab',4,'TRUE'),
 ('refugee_health_disability_tab','a0000000-0000-0000-0000-000000000002','refugee_health_disability_tab',5,'TRUE'),
 ('refugee_targeting_tab','a0000000-0000-0000-0000-000000000002','refugee_targeting_tab',6,'TRUE'),
-('refugee_distribution_auth_tab','a0000000-0000-0000-0000-000000000002','refugee_distribution_auth_tab',7,'TRUE'),
-('refugee_consent_tab','a0000000-0000-0000-0000-000000000002','refugee_consent_tab',8,'TRUE'),
-('refugee_lifecycle_tab','a0000000-0000-0000-0000-000000000002','refugee_lifecycle_tab',9,'TRUE')
+('refugee_consent_tab','a0000000-0000-0000-0000-000000000002','refugee_consent_tab',7,'TRUE'),
+('refugee_lifecycle_tab','a0000000-0000-0000-0000-000000000002','refugee_lifecycle_tab',8,'TRUE')
 ON CONFLICT ("tab_id") DO UPDATE SET
     "register_id" = EXCLUDED."register_id",
     "tab_label" = EXCLUDED."tab_label",

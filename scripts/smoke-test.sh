@@ -77,7 +77,16 @@ hh_reg_cnt="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres
 [[ "${hh_reg_cnt:-1}" -eq 0 ]] && pass "No Household register in g2p_register_definitions" || fail "Unexpected Household register count=$hh_reg_cnt"
 
 tab_cnt="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d "${REFUGEE_REGISTRY_DB:-refugee_registry_db}" -tAc "SELECT COUNT(*) FROM g2p_register_ui_tabs WHERE is_active = true")"
-[[ "${tab_cnt:-0}" -eq 9 ]] && pass "Registry active UI tabs count=$tab_cnt" || fail "Registry UI tabs unexpected: $tab_cnt"
+[[ "${tab_cnt:-0}" -eq 8 ]] && pass "Registry active UI tabs count=$tab_cnt" || fail "Registry UI tabs unexpected: $tab_cnt"
+
+consent_col_cnt="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d "${REFUGEE_REGISTRY_DB:-refugee_registry_db}" -tAc "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'g2p_register_refugees' AND column_name = 'consent_document_id'")"
+[[ "${consent_col_cnt:-0}" -eq 1 ]] && pass "Column consent_document_id exists on g2p_register_refugees" || fail "Missing consent_document_id column"
+
+lang_cnt="$(curl -s -X POST "http://localhost:${REFUGEE_MDS_PORT:-8250}/v1/master-data/attributes/values" -H "Content-Type: application/json" -d '{"attribute_id":"LANGUAGE"}' | python3 -c "import sys,json; d=json.load(sys.stdin); vals=(d.get('response') or {}).get('values') or d.get('values') or []; print(len(vals))" 2>/dev/null || echo 0)"
+[[ "${lang_cnt:-0}" -eq 13 ]] && pass "MDS LANGUAGE values count=$lang_cnt" || fail "MDS LANGUAGE values unexpected: $lang_cnt"
+
+origin_cnt="$(curl -s -X POST "http://localhost:${REFUGEE_MDS_PORT:-8250}/v1/master-data/attributes/values" -H "Content-Type: application/json" -d '{"attribute_id":"COUNTRY_OF_ORIGIN"}' | python3 -c "import sys,json; d=json.load(sys.stdin); vals=(d.get('response') or {}).get('values') or d.get('values') or []; print(len(vals))" 2>/dev/null || echo 0)"
+[[ "${origin_cnt:-0}" -eq 6 ]] && pass "MDS COUNTRY_OF_ORIGIN values count=$origin_cnt" || fail "MDS COUNTRY_OF_ORIGIN values unexpected: $origin_cnt"
 
 if [[ "${LOAD_SAMPLE_DATA:-true}" == "true" ]]; then
   rf_cnt="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d "${REFUGEE_REGISTRY_DB:-refugee_registry_db}" -tAc "SELECT COUNT(*) FROM g2p_register_refugees")"

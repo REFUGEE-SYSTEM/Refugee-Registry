@@ -99,12 +99,18 @@ def _patch_minio_public_url() -> None:
     MinioClient.get_url = patched_get_url
 
 
-def _extract_photo_doc_id(documents) -> str | None:
+_SECTION_DOC_COLUMN_MAP = (
+    ("photo", "record_image_document_id"),
+    ("consent_document", "consent_document_id"),
+)
+
+
+def _extract_doc_id_by_label(documents, target_label: str) -> str | None:
     for doc in documents or []:
         label = getattr(doc, "label", None)
         if label is None and isinstance(doc, dict):
             label = doc.get("label")
-        if label == "photo":
+        if label == target_label:
             doc_id = getattr(doc, "document_id", None)
             if doc_id is None and isinstance(doc, dict):
                 doc_id = doc.get("document_id")
@@ -122,17 +128,24 @@ def _patch_intake_and_register_photo_sync() -> None:
     orig_upsert_sub_docs = G2PIntakeFormDataService._upsert_submission_section_documents
     orig_upsert_live_docs = G2PIntakeFormDataService._upsert_live_documents
 
+    async def _sync_doc_columns(session, table_name: str, rec_id: str, documents) -> None:
+        for label, col_name in _SECTION_DOC_COLUMN_MAP:
+            doc_id = _extract_doc_id_by_label(documents, label)
+            if doc_id:
+                await session.execute(
+                    text(
+                        f"UPDATE {table_name} "
+                        f"SET {col_name} = :doc_id "
+                        "WHERE internal_record_id = :rec_id"
+                    ),
+                    {"doc_id": doc_id, "rec_id": rec_id},
+                )
+
     async def patched_upsert_sub_docs(self, submission, section_id, documents, session):
         await orig_upsert_sub_docs(self, submission, section_id, documents, session)
-        photo_id = _extract_photo_doc_id(documents)
-        if photo_id and getattr(submission, "register_id", None) == refugee_reg_id:
-            await session.execute(
-                text(
-                    "UPDATE g2p_intake_form_refugees "
-                    "SET record_image_document_id = :doc_id "
-                    "WHERE internal_record_id = :rec_id"
-                ),
-                {"doc_id": photo_id, "rec_id": str(submission.submission_id)},
+        if getattr(submission, "register_id", None) == refugee_reg_id:
+            await _sync_doc_columns(
+                session, "g2p_intake_form_refugees", str(submission.submission_id), documents
             )
 
     async def patched_upsert_live_docs(
@@ -141,15 +154,9 @@ def _patch_intake_and_register_photo_sync() -> None:
         await orig_upsert_live_docs(
             self, submission, section, internal_record_id, documents, session
         )
-        photo_id = _extract_photo_doc_id(documents)
-        if photo_id and getattr(submission, "register_id", None) == refugee_reg_id:
-            await session.execute(
-                text(
-                    "UPDATE g2p_register_refugees "
-                    "SET record_image_document_id = :doc_id "
-                    "WHERE internal_record_id = :rec_id"
-                ),
-                {"doc_id": photo_id, "rec_id": str(internal_record_id)},
+        if getattr(submission, "register_id", None) == refugee_reg_id:
+            await _sync_doc_columns(
+                session, "g2p_register_refugees", str(internal_record_id), documents
             )
 
     G2PIntakeFormDataService._upsert_submission_section_documents = patched_upsert_sub_docs
@@ -160,16 +167,22 @@ def _patch_intake_and_register_photo_sync() -> None:
 
         async def patched_get_record_data(self, *args, **kwargs):
             res = await orig_get_record_data(self, *args, **kwargs)
-            if res is not None and not getattr(res, "record_image_document_id", None):
-                photo_id = _extract_photo_doc_id(getattr(res, "documents", None))
-                if photo_id:
-                    res.record_image_document_id = photo_id
-                    for doc in getattr(res, "documents", None) or []:
-                        if getattr(doc, "document_id", None) == photo_id and getattr(
-                            doc, "presigned_url", None
-                        ):
-                            res.record_image_url = doc.presigned_url
-                            break
+            if res is not None:
+                docs = getattr(res, "documents", None) or []
+                if not getattr(res, "record_image_document_id", None):
+                    photo_id = _extract_doc_id_by_label(docs, "photo")
+                    if photo_id:
+                        res.record_image_document_id = photo_id
+                        for doc in docs:
+                            if getattr(doc, "document_id", None) == photo_id and getattr(
+                                doc, "presigned_url", None
+                            ):
+                                res.record_image_url = doc.presigned_url
+                                break
+                if not getattr(res, "consent_document_id", None):
+                    consent_id = _extract_doc_id_by_label(docs, "consent_document")
+                    if consent_id:
+                        res.consent_document_id = consent_id
             return res
 
         G2PRegisterService.get_record_data = patched_get_record_data

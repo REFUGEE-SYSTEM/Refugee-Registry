@@ -209,12 +209,14 @@ class MetadataConsistencyTests(unittest.TestCase):
                 self.assertNotIn(vid, seen_ids, f"{attr_id}: duplicate value_id {vid!r}")
                 seen_ids.add(vid)
 
-        lang_codes = _codes(codelists["LANGUAGE"])
-        self.assertIn("JUBA_ARABIC", lang_codes)
-        self.assertIn("KISWAHILI", lang_codes)
-        self.assertIn("ENGLISH", lang_codes)
-        self.assertEqual(_codes(codelists["COUNTRY"]), _codes(codelists["COUNTRY_OF_ORIGIN"]))
-        self.assertIn("BDI", _codes(codelists["COUNTRY_OF_ORIGIN"]))
+        lang_values = [v["value_code"] for v in codelists["LANGUAGE"]["values"]]
+        self.assertEqual(
+            lang_values,
+            ["AR", "SW", "HA", "AM", "YO", "OM", "IG", "ZU", "FF", "LN", "SO", "SN", "MG"],
+        )
+        origin_values = [v["value_code"] for v in codelists["COUNTRY_OF_ORIGIN"]["values"]]
+        self.assertEqual(origin_values, ["SSD", "COD", "SDN", "ERI", "SOM", "OTHER"])
+        self.assertIn("BDI", _codes(codelists["COUNTRY"]))
         self.assertIn("STATELESS", _codes(codelists["NATIONALITY"]))
 
     def test_negative_broken_binding_fails(self):
@@ -224,9 +226,13 @@ class MetadataConsistencyTests(unittest.TestCase):
         self.assertNotIn("non_existent_column_xyz", rf_cols)
         self.assertNotIn("relationship_to_group", rf_cols)
         self.assertIn("record_image_document_id", rf_cols)
+        self.assertIn("consent_document_id", rf_cols)
+        self.assertIn("auth_result", rf_cols)
 
-    def test_photo_widget_in_personal_identity(self):
+    def test_photo_and_consent_document_widgets(self):
         sections = dict((sid, schema) for sid, _reg, schema in _parse_section_schemas())
+        self.assertNotIn("refugee_distribution_auth_section_01", sections)
+
         pi = sections["refugee_personal_info_section_01"]
         photo_widgets = [
             w for w in _iter_widgets(pi)
@@ -235,6 +241,19 @@ class MetadataConsistencyTests(unittest.TestCase):
         self.assertEqual(len(photo_widgets), 1)
         self.assertEqual(photo_widgets[0]["widget"], "file")
         self.assertEqual(photo_widgets[0]["widget-label"], "photo")
+
+        consent = sections["refugee_consent_section_01"]
+        consent_doc_widgets = [
+            w for w in _iter_widgets(consent)
+            if w.get("widget-data-path") == f"{REGISTER_IDS['Refugee']}.consent_document_id"
+        ]
+        self.assertEqual(len(consent_doc_widgets), 1)
+        self.assertEqual(consent_doc_widgets[0]["widget"], "file")
+        self.assertEqual(consent_doc_widgets[0]["widget-label"], "consent_document")
+        self.assertEqual(
+            consent_doc_widgets[0]["widget-data-options"],
+            {"accept": ".pdf,image/jpeg,image/png"},
+        )
 
     def test_every_metadata_insert_has_on_conflict(self):
         sql_files = sorted(META_DIR.glob("*.sql"))

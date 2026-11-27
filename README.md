@@ -1,6 +1,6 @@
 # Refugee Registry (OpenG2P Domain Extension)
 
-A domain registry for individual refugee registration and case management, built as an extension of the **OpenG2P Registry Platform** (`openg2p-registry-core`). It models the individual non-biometric Mandatory attributes of the Uganda Refugee Data Attributes specification (plus a photo upload in Personal Identity) across a 9-tab Staff Portal UI.
+A domain registry for individual refugee registration and case management, built as an extension of the **OpenG2P Registry Platform** (`openg2p-registry-core`). It models the individual non-biometric Mandatory attributes of the Uganda Refugee Data Attributes specification (plus a photo upload in Personal Identity and a Consent Document upload in Consent & Data Protection) across an 8-tab Staff Portal UI.
 
 ---
 

@@ -71,10 +71,11 @@ class G2PRefugee:
     enrolment_date: Mapped[date] = mapped_column(Date, nullable=True)  # M05
     exit_date: Mapped[date] = mapped_column(Date, nullable=True)  # M05
     exit_reason: Mapped[ExitReasonEnum] = mapped_column(String, nullable=True)  # M05
-    auth_result: Mapped[AuthResultEnum] = mapped_column(String, nullable=True)  # O02
+    auth_result: Mapped[AuthResultEnum] = mapped_column(String, nullable=True)  # O02 (not exposed in UI)
     informed_consent_given: Mapped[bool] = mapped_column(Boolean, nullable=True)  # P01
     informed_consent_date: Mapped[date] = mapped_column(Date, nullable=True)  # P01
     partner_data_sharing_consent: Mapped[list] = mapped_column(JSONB, nullable=True)  # P02
+    consent_document_id: Mapped[str] = mapped_column(String, nullable=True)  # P03
     lifecycle_status: Mapped[RefugeeRecordStatusEnum] = mapped_column(String, nullable=True)  # Q01
     duplicate_check_result: Mapped[DuplicateCheckEnum] = mapped_column(String, nullable=True)  # Q03
     last_updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)  # Q04

@@ -60,6 +60,7 @@ class G2PSchemaRefugee:
     informed_consent_given: Optional[bool] = None
     informed_consent_date: Optional[date] = None
     partner_data_sharing_consent: Optional[list[str]] = None
+    consent_document_id: Optional[str] = None
     lifecycle_status: Optional[RefugeeRecordStatusEnum] = None
     duplicate_check_result: Optional[DuplicateCheckEnum] = None
     last_updated_at: Optional[datetime] = None
