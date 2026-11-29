@@ -11,6 +11,7 @@ WHERE "tab_section_id" IN (
 
 INSERT INTO "public"."g2p_intake_form_ui_tab_sections" ("tab_section_id","tab_id","section_id","section_order") VALUES
 ('e0000000-0000-0000-0000-000000000004','d0000000-0000-0000-0000-000000000002','refugee_personal_info_section_01',10),
+('e0000000-0000-0000-0000-000000000028','d0000000-0000-0000-0000-000000000002','refugee_household_section_01',15),
 ('e0000000-0000-0000-0000-000000000005','d0000000-0000-0000-0000-000000000002','refugee_identity_document_section_01',20),
 ('e0000000-0000-0000-0000-000000000020','d0000000-0000-0000-0000-000000000002','refugee_legal_status_section_01',30),
 ('e0000000-0000-0000-0000-000000000007','d0000000-0000-0000-0000-000000000002','refugee_specific_needs_section_01',40),

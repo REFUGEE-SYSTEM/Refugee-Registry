@@ -53,12 +53,78 @@ def _enum_fields() -> dict:
     }
 
 
+HOUSEHOLD_FIELDS = (
+    "household_size",
+    "number_of_males",
+    "number_of_females",
+    "number_of_children_under_18",
+    "is_head_of_household",
+    "relationship_to_head",
+    "household_phone",
+    "household_address",
+)
+
+HOUSEHOLD_RELATIONSHIP_CODES = {
+    "SPOUSE",
+    "CHILD",
+    "PARENT",
+    "SIBLING",
+    "GRANDPARENT",
+    "OTHER_RELATIVE",
+    "NON_RELATIVE",
+}
+
+
+def validate_and_normalize_household(record: dict) -> None:
+    """Validate household fields and clear stale values when has_household is false/unset."""
+    has_hh = record.get("has_household")
+    if not has_hh:
+        for field in HOUSEHOLD_FIELDS:
+            if field in record or record.get(field) is not None:
+                record[field] = None
+        return
+
+    size = record.get("household_size")
+    males = record.get("number_of_males")
+    females = record.get("number_of_females")
+    children = record.get("number_of_children_under_18")
+
+    if size is not None and size < 1:
+        validation_error("household_size must be at least 1")
+    for count_field, val in (
+        ("number_of_males", males),
+        ("number_of_females", females),
+        ("number_of_children_under_18", children),
+    ):
+        if val is not None and val < 0:
+            validation_error(f"{count_field} must not be negative")
+
+    if size is not None:
+        if (males or 0) + (females or 0) > size:
+            validation_error("number_of_males + number_of_females must not exceed household_size")
+        if (children or 0) > size:
+            validation_error("number_of_children_under_18 must not exceed household_size")
+
+    if record.get("is_head_of_household") is True:
+        record["relationship_to_head"] = None
+    else:
+        rel = record.get("relationship_to_head")
+        if rel is not None and str(rel).strip() != "":
+            norm_rel = str(rel).strip().upper()
+            if norm_rel not in HOUSEHOLD_RELATIONSHIP_CODES:
+                validation_error(
+                    f"relationship_to_head must be one of {sorted(HOUSEHOLD_RELATIONSHIP_CODES)}"
+                )
+            record["relationship_to_head"] = norm_rel
+
+
 class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
     async def validate_domain_attributes(self, records: list[dict]):
         for record in records:
             validate_enum_values(record, _enum_fields())
             self._validate_dates(record)
             self._validate_list_fields(record)
+            validate_and_normalize_household(record)
             self._normalize_and_audit(record)
 
     def _validate_dates(self, record: dict) -> None:

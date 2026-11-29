@@ -52,3 +52,8 @@
    **A:** By the dedicated `id-generator` service (`docker/config/id-generator.yaml`): 12-digit numeric IDs for `refugee` (`RF-`).
 5. **Q: Is this ready for production deployment?**
    **A:** No. It is a single-host Docker Compose demo build (`start-dev` Keycloak, HTTP `localhost`, no TLS/ingress, and permissive backend API auth settings). Production requires TLS, hardened secrets management, proper network segmentation, and enabling backend JWT/IAM enforcement on all API services.
+
+## Household Details Section
+1. Open the New Refugee intake form: verify **Household Details** appears directly below **Personal Identity**.
+2. Toggle **Part of a household?** between **No** (fields hidden) and **Yes** (fields shown; `Relationship to Head` appears only when **Head of Household?** = **No**).
+3. Open an existing demo refugee record: verify **Household Details** sits in the first tab below **Personal Identity** with consistent demo values (or unanswered on pre-upgrade records).

@@ -267,6 +267,28 @@ class MetadataConsistencyTests(unittest.TestCase):
                     f"{sql_file.name} is missing ON CONFLICT",
                 )
 
+    def test_household_section_and_codelist(self):
+        sections = dict((sid, schema) for sid, _reg, schema in _parse_section_schemas())
+        self.assertIn("refugee_household_section_01", sections)
+        hh = sections["refugee_household_section_01"]
+        widgets = {w["widget-id"]: w for w in _iter_widgets(hh)}
+        expected_ids = {
+            "has_household",
+            "household_size",
+            "number_of_males",
+            "number_of_females",
+            "number_of_children_under_18",
+            "is_head_of_household",
+            "relationship_to_head",
+            "household_phone",
+            "household_address",
+        }
+        self.assertEqual(set(widgets.keys()), expected_ids)
+        self.assertEqual(
+            widgets["relationship_to_head"]["widget-data-options"]["actions"][0]["condition"],
+            {"field": "is_head_of_household", "operator": "equals", "value": False},
+        )
+
     def test_id_generator_branches_on_lowercase_refugee(self):
         gen = G2PIdGeneratorService()
         dummy_reg = MagicMock()

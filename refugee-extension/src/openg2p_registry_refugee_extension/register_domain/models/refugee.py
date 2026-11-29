@@ -9,7 +9,7 @@ from openg2p_registry_core.models import (
     G2PRegisterHistory,
 )
 from openg2p_registry_core.models.g2p_intake_form import G2PIntakeForm
-from sqlalchemy import Boolean, Date, DateTime, String
+from sqlalchemy import Boolean, Date, DateTime, Integer, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
@@ -80,6 +80,17 @@ class G2PRefugee:
     duplicate_check_result: Mapped[DuplicateCheckEnum] = mapped_column(String, nullable=True)  # Q03
     last_updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)  # Q04
     last_updated_by: Mapped[str] = mapped_column(String, nullable=True)  # Q04
+
+    # Household Details section (stored on refugee record; not a separate register)
+    has_household: Mapped[bool] = mapped_column(Boolean, nullable=True)
+    household_size: Mapped[int] = mapped_column(Integer, nullable=True)
+    number_of_males: Mapped[int] = mapped_column(Integer, nullable=True)
+    number_of_females: Mapped[int] = mapped_column(Integer, nullable=True)
+    number_of_children_under_18: Mapped[int] = mapped_column(Integer, nullable=True)
+    is_head_of_household: Mapped[bool] = mapped_column(Boolean, nullable=True)
+    relationship_to_head: Mapped[str] = mapped_column(String, nullable=True)
+    household_phone: Mapped[str] = mapped_column(String, nullable=True)
+    household_address: Mapped[str] = mapped_column(String, nullable=True)
 
     @validates("last_updated_at")
     def _coerce_last_updated_at(self, _key, value):

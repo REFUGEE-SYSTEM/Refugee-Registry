@@ -101,12 +101,25 @@ def main() -> None:
         with conn:
             with conn.cursor() as cur:
                 # 1. Refugees
-                for r in REFUGEES:
+                for idx, r in enumerate(REFUGEES):
                     (
                         func_id, given, surname, gender, dob, dob_est, pob,
                         origin, nat, marital, langs, arrival, reg_date, progs,
                         presence, legal, rsd_dt, screen, uasc, med, wg_see, wg_walk,
                     ) = r
+                    has_hh = (idx % 5 != 0)  # 20 with household, 5 without
+                    if has_hh:
+                        hh_size = 2 + (idx % 5)
+                        hh_males = 1 + (idx % 2)
+                        hh_females = min(hh_size - hh_males, 1 + ((idx + 1) % 3))
+                        hh_children = min(hh_size - 1, idx % 4)
+                        is_head = (idx % 3 == 0)
+                        rel_opts = ["SPOUSE", "CHILD", "PARENT", "SIBLING", "OTHER_RELATIVE"]
+                        rel_head = None if is_head else rel_opts[idx % len(rel_opts)]
+                        hh_phone = f"+25677{1000000 + idx:07d}"
+                        hh_addr = f"Zone {chr(65 + (idx % 4))}, Block {(idx % 8) + 1}, Nakivale Settlement"
+                    else:
+                        hh_size = hh_males = hh_females = hh_children = is_head = rel_head = hh_phone = hh_addr = None
                     ref_id = _uid(func_id)
                     ref_ids.append(ref_id)
                     rec_name = f"{given} {surname}"
@@ -160,6 +173,15 @@ def main() -> None:
                             "duplicate_check_result": "UNIQUE",
                             "last_updated_at": NOW_TS,
                             "last_updated_by": SEEDER,
+                            "has_household": has_hh,
+                            "household_size": hh_size,
+                            "number_of_males": hh_males,
+                            "number_of_females": hh_females,
+                            "number_of_children_under_18": hh_children,
+                            "is_head_of_household": is_head,
+                            "relationship_to_head": rel_head,
+                            "household_phone": hh_phone,
+                            "household_address": hh_addr,
                         },
                     )
 

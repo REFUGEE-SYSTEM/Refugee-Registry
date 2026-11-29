@@ -91,3 +91,5 @@ PYTHONPATH=refugee-extension/src python3 -m unittest refugee-extension/tests/tes
 - Licensed under the **Mozilla Public License Version 2.0 (MPL-2.0)** — see [LICENSE](LICENSE).
 - Built on the **OpenG2P Registry Platform**.
 - Demo codelists under `data/codelists/refugee/` are illustrative and aligned to the Uganda demo model; they are **not** official UNHCR-approved reference tables.
+
+- **Household Details**: Individual-level `Household Details` section (`refugee_household_section_01`) with conditional visibility (`has_household`, `is_head_of_household`), server-side validation, and Master Data list `REFUGEE_HOUSEHOLD_RELATIONSHIP` (in-place DB upgrade via `scripts/upgrade-household-section.sh`).

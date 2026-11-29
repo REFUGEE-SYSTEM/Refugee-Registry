@@ -44,3 +44,17 @@ Scope: Individual non-biometric `Mandatory` attributes from the Uganda Refugee D
 7. `refugee_targeting_section_01` (Targeting & Eligibility)
 8. `refugee_consent_section_01` (Consent & Data Protection — includes `Consent Document`)
 9. `refugee_lifecycle_section_01` (Record Lifecycle)
+
+## Household Details Section (Refugee Record)
+
+Stored directly on the `G2PRefugee` mixin (`g2p_register_refugees`, `g2p_register_history_refugees`, `g2p_intake_form_refugees`) — **not** a separate register or link table:
+
+- `has_household` (`BOOLEAN`, nullable): "Part of a household?" (`NULL` = not answered)
+- `household_size` (`INTEGER`, nullable): total household size (`>= 1` when `has_household = true`)
+- `number_of_males` (`INTEGER`, nullable): count of males (`>= 0`)
+- `number_of_females` (`INTEGER`, nullable): count of females (`>= 0`, `number_of_males + number_of_females <= household_size`)
+- `number_of_children_under_18` (`INTEGER`, nullable): count of children under 18 (`>= 0`, `<= household_size`)
+- `is_head_of_household` (`BOOLEAN`, nullable): "Head of Household?"
+- `relationship_to_head` (`VARCHAR`, nullable): Master Data list `REFUGEE_HOUSEHOLD_RELATIONSHIP` (`SPOUSE`, `CHILD`, `PARENT`, `SIBLING`, `GRANDPARENT`, `OTHER_RELATIVE`, `NON_RELATIVE`)
+- `household_phone` (`VARCHAR`, nullable): household phone number
+- `household_address` (`VARCHAR`, nullable): current address or settlement

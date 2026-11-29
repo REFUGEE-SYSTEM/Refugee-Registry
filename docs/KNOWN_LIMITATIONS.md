@@ -6,3 +6,6 @@
 4. **Biometrics Out of Scope**: Mandatory biometric attributes `C01`, `C02`, and `C05` are out of scope (`TODO` in `register_domain/models/refugee.py`); a standard photo upload (`record_image_document_id`) is provided in **Personal Identity** and a consent document upload (`consent_document_id`) in **Consent & Data Protection**.
 5. **Security Screening (`E07`) Read-Only & Plain Consent (`P01`/`P02`)**: `security_screening_status` is read-only; `informed_consent_given`/`partner_data_sharing_consent`/`consent_document_id` are stored on `G2PRefugee` without Consent Manager / `data_scopes.json`.
 6. **Fictional Demo Data**: All 25 refugees (`RF-DEMO-0001..0025`) are fictional Uganda-context records.
+
+## Household Details Section
+- The "Household Details" section is stored as attributes on the individual Refugee record (`g2p_register_refugees`), not as a separate Household register. It does not link family members together or generate a household ID.

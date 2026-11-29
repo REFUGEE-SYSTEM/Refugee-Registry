@@ -66,6 +66,17 @@ class G2PSchemaRefugee:
     last_updated_at: Optional[datetime] = None
     last_updated_by: Optional[str] = None
 
+    # Household Details section
+    has_household: Optional[bool] = None
+    household_size: Optional[int] = None
+    number_of_males: Optional[int] = None
+    number_of_females: Optional[int] = None
+    number_of_children_under_18: Optional[int] = None
+    is_head_of_household: Optional[bool] = None
+    relationship_to_head: Optional[str] = None
+    household_phone: Optional[str] = None
+    household_address: Optional[str] = None
+
 
 class G2PRegisterSchemaRefugee(
     G2PRegisterBaseSchema,
