@@ -159,9 +159,10 @@ ON CONFLICT (attribute_id, value_id) DO UPDATE SET
 # 2. REFUGEE_SETTLEMENT
 opts = build_unique_settlement_options()
 codes_sql = ", ".join(q(o[0]) for o in opts)
+reg_name_to_code = {name: code for code, name in REGIONS}
 print(f"""
 INSERT INTO g2p_attributes (attribute_id, attribute_code, attribute_display, is_hierarchical, display_i18n)
-VALUES ('REFUGEE_SETTLEMENT', 'REFUGEE_SETTLEMENT', 'Current Settlement', false, '{{}}'::jsonb)
+VALUES ('REFUGEE_SETTLEMENT', 'REFUGEE_SETTLEMENT', 'Current Settlement', true, '{{}}'::jsonb)
 ON CONFLICT (attribute_id) DO UPDATE SET
   attribute_code = EXCLUDED.attribute_code,
   attribute_display = EXCLUDED.attribute_display,
@@ -171,18 +172,19 @@ DELETE FROM g2p_attribute_values
 WHERE attribute_id = 'REFUGEE_SETTLEMENT'
   AND value_code NOT IN ({codes_sql});
 
-INSERT INTO g2p_attribute_values (value_id, attribute_id, value_code, value_display, sort_order)
+INSERT INTO g2p_attribute_values (value_id, attribute_id, value_code, value_display, parent_value_id, sort_order)
 VALUES
 """)
 vals = []
 for idx, (code, label, otype, region) in enumerate(opts, start=1):
-    display = f"{region} — {label}"
-    vals.append(f"  ({q(code)}, 'REFUGEE_SETTLEMENT', {q(code)}, {q(display)}, {idx})")
+    parent_code = reg_name_to_code[region]
+    vals.append(f"  ({q(code)}, 'REFUGEE_SETTLEMENT', {q(code)}, {q(label)}, {q(parent_code)}, {idx})")
 print(",\n".join(vals))
 print("""
 ON CONFLICT (attribute_id, value_id) DO UPDATE SET
   value_code = EXCLUDED.value_code,
   value_display = EXCLUDED.value_display,
+  parent_value_id = EXCLUDED.parent_value_id,
   sort_order = EXCLUDED.sort_order;
 """)
 
@@ -201,19 +203,19 @@ BEGIN
     IF cur_ver IS NOT NULL THEN
       SELECT COUNT(*) INTO mismatch_cnt
       FROM (
-        SELECT value_id, value_code, value_display AS display, sort_order
+        SELECT value_id, value_code, value_display AS display, COALESCE(parent_value_id, '') AS parent_code, sort_order
         FROM g2p_attribute_values WHERE attribute_id = attr
         EXCEPT
-        SELECT value_id, value_code, display, sort_order
+        SELECT value_id, value_code, display, COALESCE(parent_value_code, '') AS parent_code, sort_order
         FROM g2p_list_version_values WHERE list_id = attr AND version_no = cur_ver
       ) diff1;
       IF mismatch_cnt = 0 THEN
         SELECT COUNT(*) INTO mismatch_cnt
         FROM (
-          SELECT value_id, value_code, display, sort_order
+          SELECT value_id, value_code, display, COALESCE(parent_value_code, '') AS parent_code, sort_order
           FROM g2p_list_version_values WHERE list_id = attr AND version_no = cur_ver
           EXCEPT
-          SELECT value_id, value_code, value_display AS display, sort_order
+          SELECT value_id, value_code, value_display AS display, COALESCE(parent_value_id, '') AS parent_code, sort_order
           FROM g2p_attribute_values WHERE attribute_id = attr
         ) diff2;
       END IF;

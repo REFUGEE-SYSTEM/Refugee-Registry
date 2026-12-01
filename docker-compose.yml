@@ -417,7 +417,9 @@ services:
     restart: unless-stopped
 
   staff-ui:
-    image: openg2p/openg2p-registry-staff-ui:${RP_VERSION:-0.0.0-develop.716}
+    build:
+      context: ./docker/staff-ui
+    image: refugee-registry-staff-ui:cascade
     depends_on:
       staff-api:
         condition: service_healthy
