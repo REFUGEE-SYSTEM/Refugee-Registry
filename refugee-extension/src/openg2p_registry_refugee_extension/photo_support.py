@@ -95,6 +95,9 @@ def _patch_minio_public_url() -> None:
             )
         return orig_get_url(self, document_store_id, bucket, expires=expires)
 
+    if getattr(MinioClient.get_url, "_refugee_photo_patched", False):
+        return
+    patched_get_url._refugee_photo_patched = True
     MinioClient.__init__ = patched_init
     MinioClient.get_url = patched_get_url
 
@@ -105,18 +108,45 @@ _SECTION_DOC_COLUMN_MAP = (
 )
 
 
-def _extract_doc_id_by_label(documents, target_label: str) -> str | None:
+def _extract_doc_ids_by_label(documents, target_label: str) -> list[str]:
+    """Extract all document_ids matching target_label from objects, dicts, or (doc_id, label) tuples."""
+    ids: list[str] = []
     for doc in documents or []:
-        label = getattr(doc, "label", None)
-        if label is None and isinstance(doc, dict):
-            label = doc.get("label")
-        if label == target_label:
+        if isinstance(doc, (tuple, list)) and len(doc) >= 2:
+            doc_id, label = doc[0], doc[1]
+        else:
+            label = getattr(doc, "label", None)
+            if label is None and isinstance(doc, dict):
+                label = doc.get("label")
             doc_id = getattr(doc, "document_id", None)
             if doc_id is None and isinstance(doc, dict):
                 doc_id = doc.get("document_id")
-            if doc_id:
-                return str(doc_id)
-    return None
+        if label == target_label and doc_id:
+            ids.append(str(doc_id))
+    return ids
+
+
+def _extract_doc_id_by_label(documents, target_label: str) -> str | None:
+    ids = _extract_doc_ids_by_label(documents, target_label)
+    return ids[-1] if ids else None
+
+
+async def _pick_latest_doc_id(session, doc_ids: list[str]) -> str | None:
+    if not doc_ids:
+        return None
+    if len(doc_ids) == 1:
+        return doc_ids[0]
+    row = (
+        await session.execute(
+            text(
+                "SELECT document_id FROM g2p_registry_documents "
+                "WHERE document_id = ANY(:ids) "
+                "ORDER BY created_at DESC NULLS LAST LIMIT 1"
+            ),
+            {"ids": doc_ids},
+        )
+    ).first()
+    return str(row[0]) if row else doc_ids[-1]
 
 
 def _patch_intake_and_register_photo_sync() -> None:
@@ -128,41 +158,63 @@ def _patch_intake_and_register_photo_sync() -> None:
     orig_upsert_sub_docs = G2PIntakeFormDataService._upsert_submission_section_documents
     orig_upsert_live_docs = G2PIntakeFormDataService._upsert_live_documents
 
-    async def _sync_doc_columns(session, table_name: str, rec_id: str, documents) -> None:
+    async def _sync_doc_columns(
+        session, table_name: str, key_col: str, rec_id: str, documents
+    ) -> None:
+        if table_name not in ("g2p_intake_form_refugees", "g2p_register_refugees"):
+            raise ValueError(f"Unsupported sync table: {table_name}")
+        if key_col not in ("internal_record_id", "submission_id"):
+            raise ValueError(f"Unsupported sync key column: {key_col}")
         for label, col_name in _SECTION_DOC_COLUMN_MAP:
-            doc_id = _extract_doc_id_by_label(documents, label)
+            doc_ids = _extract_doc_ids_by_label(documents, label)
+            doc_id = await _pick_latest_doc_id(session, doc_ids)
             if doc_id:
                 await session.execute(
                     text(
                         f"UPDATE {table_name} "
                         f"SET {col_name} = :doc_id "
-                        "WHERE internal_record_id = :rec_id"
+                        f"WHERE {key_col}::text = :rec_id"
                     ),
                     {"doc_id": doc_id, "rec_id": rec_id},
                 )
 
-    async def patched_upsert_sub_docs(self, submission, section_id, documents, session):
-        await orig_upsert_sub_docs(self, submission, section_id, documents, session)
-        if getattr(submission, "register_id", None) == refugee_reg_id:
-            await _sync_doc_columns(
-                session, "g2p_intake_form_refugees", str(submission.submission_id), documents
-            )
+    if not getattr(orig_upsert_sub_docs, "_refugee_photo_patched", False):
+        async def patched_upsert_sub_docs(self, submission, section_id, documents, session):
+            await orig_upsert_sub_docs(self, submission, section_id, documents, session)
+            if getattr(submission, "register_id", None) == refugee_reg_id:
+                await _sync_doc_columns(
+                    session,
+                    "g2p_intake_form_refugees",
+                    "submission_id",
+                    str(submission.submission_id),
+                    documents,
+                )
 
-    async def patched_upsert_live_docs(
-        self, submission, section, internal_record_id, documents, session
-    ):
-        await orig_upsert_live_docs(
+        patched_upsert_sub_docs._refugee_photo_patched = True
+        G2PIntakeFormDataService._upsert_submission_section_documents = patched_upsert_sub_docs
+
+    if not getattr(orig_upsert_live_docs, "_refugee_photo_patched", False):
+        async def patched_upsert_live_docs(
             self, submission, section, internal_record_id, documents, session
-        )
-        if getattr(submission, "register_id", None) == refugee_reg_id:
-            await _sync_doc_columns(
-                session, "g2p_register_refugees", str(internal_record_id), documents
+        ):
+            await orig_upsert_live_docs(
+                self, submission, section, internal_record_id, documents, session
             )
+            if getattr(submission, "register_id", None) == refugee_reg_id:
+                await _sync_doc_columns(
+                    session,
+                    "g2p_register_refugees",
+                    "internal_record_id",
+                    str(internal_record_id),
+                    documents,
+                )
 
-    G2PIntakeFormDataService._upsert_submission_section_documents = patched_upsert_sub_docs
-    G2PIntakeFormDataService._upsert_live_documents = patched_upsert_live_docs
+        patched_upsert_live_docs._refugee_photo_patched = True
+        G2PIntakeFormDataService._upsert_live_documents = patched_upsert_live_docs
 
-    if hasattr(G2PRegisterService, "get_record_data"):
+    if hasattr(G2PRegisterService, "get_record_data") and not getattr(
+        G2PRegisterService.get_record_data, "_refugee_photo_patched", False
+    ):
         orig_get_record_data = G2PRegisterService.get_record_data
 
         async def patched_get_record_data(self, *args, **kwargs):
@@ -185,6 +237,7 @@ def _patch_intake_and_register_photo_sync() -> None:
                         res.consent_document_id = consent_id
             return res
 
+        patched_get_record_data._refugee_photo_patched = True
         G2PRegisterService.get_record_data = patched_get_record_data
 
 

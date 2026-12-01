@@ -119,6 +119,13 @@ def validate_and_normalize_household(record: dict) -> None:
 
 
 class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        # Ensure photo patches are active in celery-worker as well as staff-api.
+        from ...photo_support import install_photo_support
+
+        install_photo_support()
+
     async def validate_domain_attributes(self, records: list[dict]):
         for record in records:
             validate_enum_values(record, _enum_fields())
