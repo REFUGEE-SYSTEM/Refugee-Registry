@@ -38,6 +38,8 @@ class G2PSchemaRefugee:
     place_of_birth: Optional[str] = None
 
     arrival_date: Optional[date] = None
+    current_region: Optional[str] = None
+    current_settlement: Optional[str] = None
     is_birth_date_estimated: Optional[bool] = None
     nationality: Optional[str] = None
     legal_status: Optional[LegalStatusEnum] = None

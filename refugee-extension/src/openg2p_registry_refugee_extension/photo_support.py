@@ -18,6 +18,7 @@ from minio import Minio
 from sqlalchemy import text
 
 from .register_domain.constants import REGISTER_IDS
+from .register_domain.services.location_lookup import validate_and_normalize_location
 
 _logger = logging.getLogger(__name__)
 _INSTALLED = False
@@ -208,6 +209,42 @@ def _patch_intake_and_register_photo_sync() -> None:
                     str(internal_record_id),
                     documents,
                 )
+                row = (
+                    await session.execute(
+                        text(
+                            "SELECT current_region, current_settlement "
+                            "FROM g2p_register_refugees "
+                            "WHERE internal_record_id = :rec_id"
+                        ),
+                        {"rec_id": str(internal_record_id)},
+                    )
+                ).mappings().first()
+                if row:
+                    loc = {
+                        "current_region": row["current_region"],
+                        "current_settlement": row["current_settlement"],
+                    }
+                    validate_and_normalize_location(
+                        loc,
+                        strict=False,
+                        submission_id=str(getattr(submission, "submission_id", "")),
+                    )
+                    if (
+                        loc["current_region"] != row["current_region"]
+                        or loc["current_settlement"] != row["current_settlement"]
+                    ):
+                        await session.execute(
+                            text(
+                                "UPDATE g2p_register_refugees "
+                                "SET current_region = :reg, current_settlement = :settle "
+                                "WHERE internal_record_id = :rec_id"
+                            ),
+                            {
+                                "reg": loc["current_region"],
+                                "settle": loc["current_settlement"],
+                                "rec_id": str(internal_record_id),
+                            },
+                        )
 
         patched_upsert_live_docs._refugee_photo_patched = True
         G2PIntakeFormDataService._upsert_live_documents = patched_upsert_live_docs

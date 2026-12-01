@@ -49,6 +49,8 @@ class G2PRefugee:
 
     # Uganda Mandatory Individual attributes
     arrival_date: Mapped[date] = mapped_column(Date, nullable=True)  # A03
+    current_region: Mapped[str] = mapped_column(String, nullable=True)
+    current_settlement: Mapped[str] = mapped_column(String, nullable=True)
     is_birth_date_estimated: Mapped[bool] = mapped_column(Boolean, nullable=True)  # B06
     nationality: Mapped[str] = mapped_column(String, nullable=True)  # B09
     legal_status: Mapped[LegalStatusEnum] = mapped_column(String, nullable=True)  # E01

@@ -10,6 +10,7 @@ from .domain_validation_utils import (
     validate_enum_values,
     validation_error,
 )
+from .location_lookup import validate_and_normalize_location
 
 _logger = logging.getLogger("g2p-register-domain-service")
 
@@ -132,6 +133,7 @@ class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
             self._validate_dates(record)
             self._validate_list_fields(record)
             validate_and_normalize_household(record)
+            validate_and_normalize_location(record, strict=True)
             self._normalize_and_audit(record)
 
     def _validate_dates(self, record: dict) -> None:
@@ -183,6 +185,8 @@ class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
             "security_screening_status",
             "presence_status",
             "languages_known",
+            "current_region",
+            "current_settlement",
             "lifecycle_status",
         ]
         return build_search_text(payload, keys, extra)
