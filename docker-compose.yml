@@ -438,6 +438,7 @@ services:
       APPLICATION_MNEMONIC: ${REFUGEE_KEYCLOAK_CLIENT_ID:-refugee-registry-staff-portal}
       COOKIE_DOMAIN: localhost
       REDIRECT_URL: "http://localhost:${REFUGEE_UI_PORT:-3150}"
+      CSP_HEADER: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: http://localhost:${REFUGEE_MINIO_PORT:-9100} http://127.0.0.1:${REFUGEE_MINIO_PORT:-9100}; font-src 'self'; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     ports:
       - "${REFUGEE_UI_PORT:-3150}:3000"
     healthcheck:
