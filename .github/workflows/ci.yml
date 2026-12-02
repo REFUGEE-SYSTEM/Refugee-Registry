@@ -49,6 +49,11 @@ jobs:
         run: |
           bash -n scripts/*.sh
 
+      - name: Generate temporary Compose environment
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/init-env.sh
+
       - name: Validate Docker Compose configuration
         run: docker compose config --quiet
 
