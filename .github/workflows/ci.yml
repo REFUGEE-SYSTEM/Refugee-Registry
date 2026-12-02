@@ -1,0 +1,99 @@
+name: Refugee Registry CI
+
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refugee-registry-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  python-validation:
+    name: Python extension tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: refugee-extension/pyproject.toml
+
+      - name: Install extension and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ./refugee-extension
+
+      - name: Compile extension
+        run: python -m compileall -q refugee-extension/src
+
+      - name: Run metadata and model consistency tests
+        env:
+          PYTHONPATH: refugee-extension/src
+        run: python -m unittest refugee-extension/tests/test_metadata_consistency.py -v
+
+      - name: Validate shell scripts
+        run: |
+          bash -n scripts/*.sh
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
+
+  standalone-integration:
+    name: Standalone stack and smoke tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Generate isolated CI configuration
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/init-env.sh
+          {
+            echo "CI=true"
+            echo "LOAD_SAMPLE_DATA=true"
+          } >> .env
+
+      - name: Build, start, bootstrap, and seed all services
+        run: ./scripts/up.sh
+
+      - name: Run end-to-end smoke checks
+        run: ./scripts/smoke-test.sh
+
+      - name: Capture service logs on failure
+        if: failure()
+        run: |
+          mkdir -p ci-artifacts
+          docker compose ps --all > ci-artifacts/compose-ps.txt || true
+          docker compose logs --no-color > ci-artifacts/compose-logs.txt || true
+
+      - name: Upload diagnostic logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refugee-registry-ci-diagnostics
+          path: ci-artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Stop services and remove CI volumes
+        if: always()
+        run: docker compose down --volumes --remove-orphans
