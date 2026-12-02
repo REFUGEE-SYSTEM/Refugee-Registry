@@ -40,11 +40,6 @@ jobs:
       - name: Compile extension
         run: python -m compileall -q refugee-extension/src
 
-      - name: Run metadata and model consistency tests
-        env:
-          PYTHONPATH: refugee-extension/src
-        run: python -m unittest refugee-extension/tests/test_metadata_consistency.py -v
-
       - name: Validate shell scripts
         run: |
           bash -n scripts/*.sh
@@ -79,6 +74,11 @@ jobs:
 
       - name: Build, start, bootstrap, and seed all services
         run: ./scripts/up.sh
+
+      - name: Run metadata and model consistency tests in the platform runtime
+        run: |
+          docker compose exec -T -e PYTHONPATH=/app/refugee-extension/src staff-api \\
+            python3 -m unittest discover -s /app/refugee-extension/tests -p "test_metadata_consistency.py" -v
 
       - name: Run end-to-end smoke checks
         run: ./scripts/smoke-test.sh
