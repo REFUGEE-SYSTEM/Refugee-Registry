@@ -76,7 +76,14 @@ jobs:
         run: ./scripts/up.sh
 
       - name: Run metadata and model consistency tests in the platform runtime
-        run: docker compose exec -T -e PYTHONPATH=/app/refugee-extension/src staff-api python3 -m unittest discover -s /app/refugee-extension/tests -p "test_metadata_consistency.py" -v
+        run: |
+          # The test resolves refugee codelists relative to /app; the staff-api image
+          # contains the extension package but not the repository's data directory.
+          container_id="$(docker compose ps -q staff-api)"
+          test -n "$container_id"
+          docker exec "$container_id" mkdir -p /app/data/codelists/refugee
+          docker cp data/codelists/refugee/. "$container_id:/app/data/codelists/refugee/"
+          docker compose exec -T -e PYTHONPATH=/app/refugee-extension/src staff-api python3 -m unittest discover -s /app/refugee-extension/tests -p "test_metadata_consistency.py" -v
 
       - name: Run end-to-end smoke checks
         run: ./scripts/smoke-test.sh
