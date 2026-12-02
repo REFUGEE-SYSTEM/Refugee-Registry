@@ -70,19 +70,31 @@ Requires only **Docker** (with Compose v2) and **git**.
 
 ---
 
-## Tests
+## Tests and Continuous Integration
+
+Run the focused Python extension checks locally:
 
 ```bash
+python3 -m pip install -e ./refugee-extension
 python3 -m compileall -q refugee-extension/src
 PYTHONPATH=refugee-extension/src python3 -m unittest refugee-extension/tests/test_metadata_consistency.py -v
+bash -n scripts/*.sh
 ```
+
+The GitHub Actions workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs:
+
+- **Python validation** on pushes and pull requests targeting `develop`: installs the extension, compiles its source, runs metadata/model consistency tests, checks shell-script syntax, and validates the Compose configuration.
+- **Standalone integration**: builds and starts the complete Docker Compose environment, runs the repository's end-to-end smoke checks (service health, Keycloak authentication, ID generation, database metadata, codelists, and demo records), and uploads diagnostic logs if the job fails.
+- **Manual and scheduled runs**: supports `workflow_dispatch` and a weekly scheduled integration run.
+
+The integration job requires a GitHub-hosted Ubuntu runner with Docker Compose and enough time/resources for the full stack. It uses generated test credentials and removes its Compose containers and volumes after each run. It does not deploy to any environment.
 
 ---
 
 ## Known Limitations & Roadmap
 
 - See [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) for demo scope notes (biometrics `C01`/`C02`/`C05` out of scope, read-only security screening, plain consent fields, illustrative settlement/site lists).
-- **Roadmap**: Helm chart packaging, GitHub Actions CI, automated sanity/E2E suite, biometric integration, Consent Manager / `data_scopes.json` enforcement, and Superset reporting views.
+- **Roadmap**: Helm chart packaging, cross-repository compatibility and integration checks, biometric integration, Consent Manager / `data_scopes.json` enforcement, and Superset reporting views.
 
 ---
 
