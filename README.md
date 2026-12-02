@@ -75,16 +75,15 @@ Requires only **Docker** (with Compose v2) and **git**.
 Run the focused Python extension checks locally:
 
 ```bash
-python3 -m pip install -e ./refugee-extension
 python3 -m compileall -q refugee-extension/src
-PYTHONPATH=refugee-extension/src python3 -m unittest refugee-extension/tests/test_metadata_consistency.py -v
 bash -n scripts/*.sh
 ```
 
 The GitHub Actions workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs:
 
-- **Python validation** on pushes and pull requests targeting `develop`: installs the extension, compiles its source, runs metadata/model consistency tests, checks shell-script syntax, and validates the Compose configuration.
-- **Standalone integration**: builds and starts the complete Docker Compose environment, runs the repository's end-to-end smoke checks (service health, Keycloak authentication, ID generation, database metadata, codelists, and demo records), and uploads diagnostic logs if the job fails.
+- **Python validation** on pushes and pull requests targeting `develop`: builds/installs the extension package, compiles its source, checks shell-script syntax, and validates the Compose configuration.
+- **Platform-aware extension tests**: runs the metadata/model consistency test suite inside the built `staff-api` container. This is intentional because the extension imports `openg2p_registry_core`, which is supplied by the pinned OpenG2P Registry Platform runtime image rather than declared as a standalone PyPI dependency.
+- **Standalone integration**: builds and starts the complete Docker Compose environment, runs the metadata/model consistency tests and repository end-to-end smoke checks (service health, Keycloak authentication, ID generation, database metadata, codelists, and demo records), and uploads diagnostic logs if the job fails.
 - **Manual and scheduled runs**: supports `workflow_dispatch` and a weekly scheduled integration run.
 
 The integration job requires a GitHub-hosted Ubuntu runner with Docker Compose and enough time/resources for the full stack. It uses generated test credentials and removes its Compose containers and volumes after each run. It does not deploy to any environment.
