@@ -1,26 +1,11 @@
-from .address import (
-    G2PIntakeFormAddress,
-    G2PRegisterAddress,
-    G2PRegisterHistoryAddress,
-)
-from .displacement_history import (
-    G2PIntakeFormDisplacementHistory,
-    G2PRegisterDisplacementHistory,
-    G2PRegisterHistoryDisplacementHistory,
-)
-from .education_record import (
-    G2PIntakeFormEducationRecord,
-    G2PRegisterEducationRecord,
-    G2PRegisterHistoryEducationRecord,
-)
 from .enums import (
-    AddressTypeEnum,
     DocumentTypeEnum,
     HighestEducationLevelEnum,
     IssuerTypeEnum,
     LegalStatusEnum,
     NeedCategoryEnum,
     NeedSeverityEnum,
+    ProgrammeEnum,
     ReligionEnum,
 )
 from .identity_document import (
@@ -28,20 +13,15 @@ from .identity_document import (
     G2PRegisterHistoryIdentityDocument,
     G2PRegisterIdentityDocument,
 )
-from .occupation_skill import (
-    G2PIntakeFormOccupationSkill,
-    G2PRegisterHistoryOccupationSkill,
-    G2PRegisterOccupationSkill,
+from .programme_enrolment import (
+    G2PIntakeFormProgrammeEnrolment,
+    G2PRegisterHistoryProgrammeEnrolment,
+    G2PRegisterProgrammeEnrolment,
 )
 from .refugee import (
     G2PIntakeFormRefugee,
     G2PRegisterHistoryRefugee,
     G2PRegisterRefugee,
-)
-from .relative import (
-    G2PIntakeFormRelative,
-    G2PRegisterHistoryRelative,
-    G2PRegisterRelative,
 )
 from .specific_needs import (
     G2PIntakeFormSpecificNeeds,

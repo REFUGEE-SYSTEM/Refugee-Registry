@@ -2,12 +2,13 @@
 """Idempotent Uganda-context demo-data loader for Refugee Registry.
 
 Inspects target columns from information_schema and upserts 25 refugees
-(RF-DEMO-0001..0025) plus IdentityDocument and SpecificNeeds rows tagged with
-created_by='demo-seeder' and record_status_reason='DEMO'.
+(RF-DEMO-0001..0025) plus IdentityDocument, SpecificNeeds and ProgrammeEnrolment
+rows tagged with created_by='demo-seeder' and record_status_reason='DEMO'.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import uuid
 import psycopg2
@@ -20,6 +21,18 @@ NOW_TS = "2026-11-25 10:00:00"
 
 def _uid(key: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"refugee-demo:{key}"))
+
+
+def _enrolment_uid(refugee_id: str, programme: str) -> str:
+    """Same id the refugee-extension startup migration gives a copied enrolment
+    (md5(refugee id || '|programme-enrolment|' || programme)), so a database migrated
+    from the old programmes_enrolled column gets no duplicate rows."""
+    digest = hashlib.md5(f"{refugee_id}|programme-enrolment|{programme}".encode()).hexdigest()
+    return str(uuid.UUID(digest))
+
+
+# Demo child count for UNACCOMPANIED / SEPARATED children (the GATLUAK siblings).
+UASC_CHILD_COUNT = {"RF-DEMO-0020": 3, "RF-DEMO-0021": 3, "RF-DEMO-0022": 3}
 
 
 def _table_columns(cur, table: str) -> set[str]:
@@ -50,6 +63,8 @@ def _upsert_row(cur, table: str, cols_cache: dict[str, set[str]], row: dict) -> 
 
 # (func_id, given, surname, gender, dob, dob_est, pob, origin, nat, marital, langs,
 #  arrival, reg_date, progs, presence, legal, rsd_dt, screen, uasc, med, wg_see, wg_walk)
+# progs become ProgrammeEnrolment rows; presence is kept in the tuples but no longer stored
+# (Record Lifecycle was removed).
 REFUGEES = [
     ("RF-DEMO-0001", "Deng", "GARANG", "MALE", "1986-04-12", False, "Juba, South Sudan", "SSD", "SSD", "MARRIED", ["AR", "SW"], "2024-03-15", "2024-04-02", ["WFP_GFA", "OPM_NFI"], "PRESENT", "RECOGNISED_REFUGEE", "2024-04-02", "CLEARED", "NO", False, "NO_DIFFICULTY", "NO_DIFFICULTY"),
     ("RF-DEMO-0002", "Nyabol", "GARANG", "FEMALE", "1990-09-21", False, "Bor, South Sudan", "SSD", "SSD", "MARRIED", ["AR"], "2024-03-15", "2024-04-02", ["WFP_GFA", "OPM_NFI"], "PRESENT", "RECOGNISED_REFUGEE", "2024-04-02", "CLEARED", "NO", False, "NO_DIFFICULTY", "NO_DIFFICULTY"),
@@ -96,6 +111,7 @@ def main() -> None:
     )
     cols_cache: dict[str, set[str]] = {}
     ref_ids: list[str] = []
+    enrolment_cnt = 0
 
     try:
         with conn:
@@ -105,7 +121,7 @@ def main() -> None:
                     (
                         func_id, given, surname, gender, dob, dob_est, pob,
                         origin, nat, marital, langs, arrival, reg_date, progs,
-                        presence, legal, rsd_dt, screen, uasc, med, wg_see, wg_walk,
+                        _presence, legal, rsd_dt, screen, uasc, med, wg_see, wg_walk,
                     ) = r
                     has_hh = (idx % 5 != 0)  # 20 with household, 5 without
                     if has_hh:
@@ -151,11 +167,13 @@ def main() -> None:
                             "marital_status": marital,
                             "languages_known": langs,
                             "arrival_date": arrival,
-                            "presence_status": presence,
                             "legal_status": legal,
                             "rsd_application_date": rsd_dt,
                             "security_screening_status": screen,
                             "unaccompanied_separated_status": uasc,
+                            "child_count": UASC_CHILD_COUNT.get(func_id)
+                            if uasc in ("UNACCOMPANIED", "SEPARATED")
+                            else None,
                             "has_serious_medical_condition": med,
                             "wg_seeing": wg_see,
                             "wg_hearing": "NO_DIFFICULTY",
@@ -163,16 +181,10 @@ def main() -> None:
                             "wg_remembering": "NO_DIFFICULTY",
                             "wg_self_care": "NO_DIFFICULTY",
                             "wg_communicating": "NO_DIFFICULTY",
-                            "programmes_enrolled": progs,
-                            "enrolment_date": reg_date,
                             "auth_result": "FINGERPRINT_OK",
                             "informed_consent_given": True,
                             "informed_consent_date": reg_date,
                             "partner_data_sharing_consent": ["OPM", "UNHCR", "WFP"],
-                            "lifecycle_status": "ACTIVE",
-                            "duplicate_check_result": "UNIQUE",
-                            "last_updated_at": NOW_TS,
-                            "last_updated_by": SEEDER,
                             "has_household": has_hh,
                             "household_size": hh_size,
                             "number_of_males": hh_males,
@@ -184,6 +196,29 @@ def main() -> None:
                             "household_address": hh_addr,
                         },
                     )
+
+                    # Targeting & Eligibility: one ProgrammeEnrolment row per programme
+                    for prog in progs:
+                        _upsert_row(
+                            cur,
+                            "g2p_register_programme_enrolments",
+                            cols_cache,
+                            {
+                                "internal_record_id": _enrolment_uid(ref_id, prog),
+                                "link_internal_record_id": ref_id,
+                                "record_name": prog,
+                                "record_status": "ACTIVE",
+                                "record_status_reason": DEMO_TAG,
+                                "created_by": SEEDER,
+                                "created_at": NOW_TS,
+                                "last_approved_by": SEEDER,
+                                "last_approved_at": NOW_TS,
+                                "search_text": f"{prog} {DEMO_TAG}",
+                                "programme": prog,
+                                "enrolment_date": reg_date,
+                            },
+                        )
+                        enrolment_cnt += 1
 
                 # 2. IdentityDocument
                 doc_types = [
@@ -253,7 +288,8 @@ def main() -> None:
 
     print(
         f"Seeded {len(ref_ids)} refugees, "
-        f"18 identity documents, 6 specific needs (Uganda mandatory model)."
+        f"18 identity documents, 6 specific needs, {enrolment_cnt} programme enrolments "
+        f"(Uganda mandatory model)."
     )
 
 

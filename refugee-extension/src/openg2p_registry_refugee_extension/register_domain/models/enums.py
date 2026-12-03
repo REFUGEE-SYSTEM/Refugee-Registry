@@ -13,17 +13,6 @@ class LegalStatusEnum(StrEnum):
     HOST_COMMUNITY = "HOST_COMMUNITY"
 
 
-class RelativeRelationshipEnum(StrEnum):
-    """Mirrors Master Data's RELATIONSHIP_TO_HEAD codelist (for legacy Relative table)."""
-
-    SPOUSE = "SPOUSE"
-    CHILD = "CHILD"
-    PARENT = "PARENT"
-    SIBLING = "SIBLING"
-    OTHER_RELATIVE = "OTHER_RELATIVE"
-    NON_RELATIVE = "NON_RELATIVE"
-
-
 class HighestEducationLevelEnum(StrEnum):
     """Mirrors Master Data's EDUCATION_LEVEL codelist (legacy)."""
 
@@ -106,21 +95,6 @@ class NeedSeverityEnum(StrEnum):
     CRITICAL = "CRITICAL"
 
 
-class AddressTypeEnum(StrEnum):
-    """Mirrors refugee domain's REFUGEE_ADDRESS_TYPE codelist (legacy)."""
-
-    CAMP = "CAMP"
-    SETTLEMENT = "SETTLEMENT"
-    URBAN = "URBAN"
-    RURAL = "RURAL"
-    TEMPORARY_SHELTER = "TEMPORARY_SHELTER"
-    TRANSIT_CENTER = "TRANSIT_CENTER"
-    HOST_COMMUNITY = "HOST_COMMUNITY"
-    COUNTRY_OF_ASYLUM = "COUNTRY_OF_ASYLUM"
-    COUNTRY_OF_ORIGIN = "COUNTRY_OF_ORIGIN"
-    OTHER = "OTHER"
-
-
 class RefugeeGenderEnum(StrEnum):
     """Mirrors refugee domain's REFUGEE_GENDER codelist (Uganda B04)."""
 
@@ -137,15 +111,6 @@ class RefugeeMaritalStatusEnum(StrEnum):
     SEPARATED = "SEPARATED"
     WIDOWED = "WIDOWED"
     ENGAGED = "ENGAGED"
-
-
-class PresenceStatusEnum(StrEnum):
-    """Mirrors refugee domain's PRESENCE_STATUS codelist (Uganda F07)."""
-
-    PRESENT = "PRESENT"
-    TEMPORARILY_ABSENT = "TEMPORARILY_ABSENT"
-    LEFT = "LEFT"
-    DECEASED = "DECEASED"
 
 
 class SecurityScreeningEnum(StrEnum):
@@ -182,23 +147,6 @@ class AuthResultEnum(StrEnum):
     FAILED = "FAILED"
 
 
-class RefugeeRecordStatusEnum(StrEnum):
-    """Mirrors refugee domain's REFUGEE_RECORD_STATUS codelist (Uganda Q01)."""
-
-    ACTIVE = "ACTIVE"
-    INACTIVE = "INACTIVE"
-    SUSPENDED = "SUSPENDED"
-    CLOSED = "CLOSED"
-
-
-class DuplicateCheckEnum(StrEnum):
-    """Mirrors refugee domain's DUPLICATE_CHECK codelist (Uganda Q03)."""
-
-    UNIQUE = "UNIQUE"
-    POSSIBLE_DUPLICATE = "POSSIBLE_DUPLICATE"
-    CONFIRMED_DUPLICATE = "CONFIRMED_DUPLICATE"
-
-
 class ExitReasonEnum(StrEnum):
     """Mirrors refugee domain's EXIT_REASON codelist (Uganda M05)."""
 
@@ -209,3 +157,14 @@ class ExitReasonEnum(StrEnum):
     DECEASED = "DECEASED"
     INACTIVE = "INACTIVE"
     INELIGIBLE = "INELIGIBLE"
+
+
+class ProgrammeEnum(StrEnum):
+    """Mirrors refugee domain's PROGRAMME codelist (Uganda M04)."""
+
+    WFP_GFA = "WFP_GFA"
+    UNHCR_CBI = "UNHCR_CBI"
+    OPM_NFI = "OPM_NFI"
+    HEALTH_REFERRAL = "HEALTH_REFERRAL"
+    EDUCATION_SUPPORT = "EDUCATION_SUPPORT"
+    PROTECTION_ASSISTANCE = "PROTECTION_ASSISTANCE"
