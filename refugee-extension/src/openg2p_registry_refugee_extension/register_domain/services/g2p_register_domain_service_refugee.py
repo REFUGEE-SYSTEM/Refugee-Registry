@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, timezone
+from datetime import date
 
 from openg2p_registry_core.services import G2PRegisterDomainService
 
@@ -18,14 +18,10 @@ _logger = logging.getLogger("g2p-register-domain-service")
 def _enum_fields() -> dict:
     from ..models.enums import (
         AuthResultEnum,
-        DuplicateCheckEnum,
-        ExitReasonEnum,
         HighestEducationLevelEnum,
         LegalStatusEnum,
-        PresenceStatusEnum,
         RefugeeGenderEnum,
         RefugeeMaritalStatusEnum,
-        RefugeeRecordStatusEnum,
         ReligionEnum,
         SecurityScreeningEnum,
         UnaccompaniedChildEnum,
@@ -39,7 +35,6 @@ def _enum_fields() -> dict:
         "religion": ReligionEnum,
         "legal_status": LegalStatusEnum,
         "security_screening_status": SecurityScreeningEnum,
-        "presence_status": PresenceStatusEnum,
         "unaccompanied_separated_status": UnaccompaniedChildEnum,
         "wg_seeing": WashingtonGroupAnswerEnum,
         "wg_hearing": WashingtonGroupAnswerEnum,
@@ -47,11 +42,38 @@ def _enum_fields() -> dict:
         "wg_remembering": WashingtonGroupAnswerEnum,
         "wg_self_care": WashingtonGroupAnswerEnum,
         "wg_communicating": WashingtonGroupAnswerEnum,
-        "exit_reason": ExitReasonEnum,
         "auth_result": AuthResultEnum,
-        "lifecycle_status": RefugeeRecordStatusEnum,
-        "duplicate_check_result": DuplicateCheckEnum,
     }
+
+
+UASC_CHILD_COUNT_STATUSES = {"UNACCOMPANIED", "SEPARATED"}
+
+
+def validate_and_normalize_child_count(record: dict) -> None:
+    """Keep child_count only for unaccompanied/separated children; reject negatives.
+
+    When the status is sent and is not UNACCOMPANIED/SEPARATED, child_count is
+    cleared so no stale count survives a change to "No". A partial update that
+    does not carry the status leaves child_count as sent (stored status unknown here).
+    """
+    if "unaccompanied_separated_status" in record:
+        status = str(record.get("unaccompanied_separated_status") or "").strip().upper()
+        if status not in UASC_CHILD_COUNT_STATUSES:
+            record["child_count"] = None
+            return
+    count = record.get("child_count")
+    if count is None or count == "":
+        return
+    # The UI number box sends the value as text (e.g. "3").
+    if isinstance(count, bool) or (isinstance(count, float) and not count.is_integer()):
+        validation_error("child_count must be a whole number")
+    try:
+        count = int(str(count).strip()) if isinstance(count, str) else int(count)
+    except (TypeError, ValueError):
+        validation_error("child_count must be a whole number")
+    if count < 0:
+        validation_error("child_count must not be negative")
+    record["child_count"] = count
 
 
 HOUSEHOLD_FIELDS = (
@@ -133,8 +155,9 @@ class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
             self._validate_dates(record)
             self._validate_list_fields(record)
             validate_and_normalize_household(record)
+            validate_and_normalize_child_count(record)
             validate_and_normalize_location(record, strict=True)
-            self._normalize_and_audit(record)
+            self._normalize(record)
 
     def _validate_dates(self, record: dict) -> None:
         today = date.today()
@@ -142,7 +165,6 @@ class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
             "birth_date",
             "arrival_date",
             "rsd_application_date",
-            "enrolment_date",
             "informed_consent_date",
         ):
             d = parse_date(record.get(field))
@@ -150,7 +172,7 @@ class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
                 validation_error(f"{field} must not be in the future")
 
     def _validate_list_fields(self, record: dict) -> None:
-        for field in ("languages_known", "programmes_enrolled", "partner_data_sharing_consent"):
+        for field in ("languages_known", "partner_data_sharing_consent"):
             vals = record.get(field)
             if vals is None:
                 continue
@@ -160,11 +182,9 @@ class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
             if len(cleaned) != len(vals):
                 validation_error(f"{field} must not contain empty values")
 
-    def _normalize_and_audit(self, record: dict) -> None:
+    def _normalize(self, record: dict) -> None:
         if record.get("last_name"):
             record["last_name"] = str(record["last_name"]).strip().upper()
-        if not record.get("last_updated_at"):
-            record["last_updated_at"] = datetime.now(timezone.utc).replace(tzinfo=None)
 
     def construct_search_text(self, payload: dict, extra: list[str] = None) -> str:
         _logger.info("Constructing search text for refugee")
@@ -183,11 +203,9 @@ class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
             "marital_status",
             "legal_status",
             "security_screening_status",
-            "presence_status",
             "languages_known",
             "current_region",
             "current_settlement",
-            "lifecycle_status",
         ]
         return build_search_text(payload, keys, extra)
 

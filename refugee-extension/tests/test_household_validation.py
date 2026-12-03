@@ -61,12 +61,8 @@ def _load_validate_fn():
         enums_mod = sys.modules["openg2p_registry_refugee_extension.register_domain.models.enums"]
         for cls_name in (
             "AuthResultEnum",
-            "DuplicateCheckEnum",
-            "ExitReasonEnum",
             "HighestEducationLevelEnum",
             "LegalStatusEnum",
-            "PresenceStatusEnum",
-            "RefugeeRecordStatusEnum",
             "ReligionEnum",
             "SecurityScreeningEnum",
             "UnaccompaniedChildEnum",

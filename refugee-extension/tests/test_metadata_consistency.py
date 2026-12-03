@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock
 
+TABLE_WIDGETS = ("table", "dialog-table")
+
 if importlib.util.find_spec("openg2p_fastapi_common.crypto") is None:
     sys.modules["openg2p_fastapi_common.crypto"] = MagicMock()
 
@@ -17,21 +19,17 @@ from openg2p_registry_refugee_extension.register_domain.id_generator.g2p_id_gene
     G2PIdGeneratorService,
 )
 from openg2p_registry_refugee_extension.register_domain.models.enums import (
-    AddressTypeEnum,
     AuthResultEnum,
     DocumentTypeEnum,
-    DuplicateCheckEnum,
     ExitReasonEnum,
     HighestEducationLevelEnum,
     IssuerTypeEnum,
     LegalStatusEnum,
     NeedCategoryEnum,
     NeedSeverityEnum,
-    PresenceStatusEnum,
+    ProgrammeEnum,
     RefugeeGenderEnum,
     RefugeeMaritalStatusEnum,
-    RefugeeRecordStatusEnum,
-    RelativeRelationshipEnum,
     ReligionEnum,
     SecurityScreeningEnum,
     UnaccompaniedChildEnum,
@@ -79,7 +77,7 @@ def _iter_widgets(obj):
     if isinstance(obj, dict):
         if "widget" in obj:
             yield obj
-            if obj.get("widget") == "table":
+            if obj.get("widget") in TABLE_WIDGETS:
                 return
         for val in obj.values():
             yield from _iter_widgets(val)
@@ -110,7 +108,7 @@ class MetadataConsistencyTests(unittest.TestCase):
             orm_cls = reg_to_orm[section_reg_id]
             columns = {c.name for c in orm_cls.__table__.columns}
             for widget in _iter_widgets(ui_schema):
-                if widget.get("widget") == "table":
+                if widget.get("widget") in TABLE_WIDGETS:
                     for col in widget.get("widget-data-columns", []):
                         col_path = col.get("widget-data-path")
                         if isinstance(col_path, str):
@@ -143,7 +141,7 @@ class MetadataConsistencyTests(unittest.TestCase):
         sections = _parse_section_schemas()
         for section_id, _reg_id, ui_schema in sections:
             for widget in _iter_widgets(ui_schema):
-                if widget.get("widget") == "table":
+                if widget.get("widget") in TABLE_WIDGETS:
                     for col in widget.get("widget-data-columns", []):
                         ds = col.get("widget-data-source") or {}
                         attr_id = (ds.get("params") or {}).get("attribute_id")
@@ -172,22 +170,18 @@ class MetadataConsistencyTests(unittest.TestCase):
             "LEGAL_STATUS": LegalStatusEnum,
             "REFUGEE_GENDER": RefugeeGenderEnum,
             "REFUGEE_MARITAL_STATUS": RefugeeMaritalStatusEnum,
-            "RELATIONSHIP_TO_HEAD": RelativeRelationshipEnum,
             "EDUCATION_LEVEL": HighestEducationLevelEnum,
             "RELIGION": ReligionEnum,
             "IDENTITY_DOCUMENT_TYPE": DocumentTypeEnum,
             "DOCUMENT_ISSUER_TYPE": IssuerTypeEnum,
             "SPECIFIC_NEED_CATEGORY": NeedCategoryEnum,
             "SPECIFIC_NEED_SEVERITY": NeedSeverityEnum,
-            "REFUGEE_ADDRESS_TYPE": AddressTypeEnum,
-            "PRESENCE_STATUS": PresenceStatusEnum,
             "SECURITY_SCREENING": SecurityScreeningEnum,
             "UNACCOMPANIED_CHILD": UnaccompaniedChildEnum,
             "WASHINGTON_GROUP_ANSWER": WashingtonGroupAnswerEnum,
             "AUTH_RESULT": AuthResultEnum,
-            "REFUGEE_RECORD_STATUS": RefugeeRecordStatusEnum,
-            "DUPLICATE_CHECK": DuplicateCheckEnum,
             "EXIT_REASON": ExitReasonEnum,
+            "PROGRAMME": ProgrammeEnum,
         }
         for attr_id, enum_cls in bindings.items():
             if CORE_CODELISTS_DIR is None and attr_id not in codelists:
@@ -288,6 +282,106 @@ class MetadataConsistencyTests(unittest.TestCase):
             widgets["relationship_to_head"]["widget-data-options"]["actions"][0]["condition"],
             {"field": "is_head_of_household", "operator": "equals", "value": False},
         )
+
+    def test_list_sections_open_records_in_dialogs(self):
+        sections = {sid: (reg, schema) for sid, reg, schema in _parse_section_schemas()}
+        expected = {
+            "refugee_identity_document_section_01": ("IdentityDocument", "edit_identity_document"),
+            "refugee_specific_needs_section_01": ("SpecificNeeds", "edit_specific_need"),
+            "refugee_targeting_section_01": ("ProgrammeEnrolment", "edit_programme_enrolment"),
+        }
+        for section_id, (register, edit_title) in expected.items():
+            reg_id, schema = sections[section_id]
+            self.assertEqual(reg_id, REGISTER_IDS[register])
+            tables = [w for w in _iter_widgets(schema) if w.get("widget") in TABLE_WIDGETS]
+            self.assertEqual(len(tables), 1, section_id)
+            self.assertEqual(tables[0]["widget"], "dialog-table", section_id)
+            self.assertEqual(tables[0]["widget-data-path"], f"{REGISTER_IDS[register]}.records")
+            self.assertEqual(tables[0]["widget-data-dialog-title-edit"], edit_title)
+            self.assertTrue(tables[0]["widget-data-operations"]["add"])
+
+    def test_targeting_programme_is_single_select(self):
+        sections = {sid: schema for sid, _reg, schema in _parse_section_schemas()}
+        table = next(
+            w for w in _iter_widgets(sections["refugee_targeting_section_01"])
+            if w.get("widget") == "dialog-table"
+        )
+        cols = {c["column-key"]: c for c in table["widget-data-columns"]}
+        self.assertEqual(list(cols), ["programme", "enrolment_date", "exit_date", "exit_reason"])
+        self.assertEqual(cols["programme"]["widget"], "select")
+        # Not client-required: the dialog CSS breaks a required label's asterisk onto
+        # its own line. The domain service enforces it instead.
+        self.assertNotIn("widget-required", cols["programme"])
+        self.assertNotIn("widget-data-validation", cols["programme"])
+        self.assertEqual(cols["programme"]["widget-data-source"]["params"]["attribute_id"], "PROGRAMME")
+        rf_cols = {c.name for c in models.G2PRegisterRefugee.__table__.columns}
+        self.assertFalse(rf_cols & {"programmes_enrolled", "enrolment_date", "exit_date", "exit_reason"})
+
+    def test_child_count_shown_only_for_unaccompanied_or_separated(self):
+        sections = {sid: schema for sid, _reg, schema in _parse_section_schemas()}
+        widgets = {w["widget-id"]: w for w in _iter_widgets(sections["refugee_protection_uasc_section_01"])}
+        self.assertEqual(list(widgets), ["unaccompanied_separated_status", "child_count"])
+        child = widgets["child_count"]
+        # Native number box (browser up/down arrows): text widget with inputType number.
+        self.assertEqual(child["widget"], "text")
+        self.assertEqual(child["widget-data-format"], {"inputType": "number", "characterType": "numeric"})
+        self.assertEqual(child["widget-data-path"], f"{REGISTER_IDS['Refugee']}.child_count")
+        (action,) = child["widget-data-options"]["actions"]
+        self.assertEqual(action["action"], "show")
+        cond = action["condition"]
+        self.assertEqual(cond["field"], "unaccompanied_separated_status")
+        self.assertEqual(cond["operator"], "contains")
+        # The UI has no "in" operator: the substring must select exactly these codes.
+        shown = {e.value for e in UnaccompaniedChildEnum if cond["value"] in e.value}
+        self.assertEqual(shown, {"UNACCOMPANIED", "SEPARATED"})
+
+    def test_record_lifecycle_removed_everywhere(self):
+        sections = {sid for sid, _reg, _schema in _parse_section_schemas()}
+        self.assertNotIn("refugee_lifecycle_section_01", sections)
+        # Each file inserts no lifecycle row and deletes the one earlier seeds created.
+        for sql_name, deleted_id in (
+            ("g2p_register_ui_tabs.sql", "'refugee_lifecycle_tab'"),
+            ("g2p_register_ui_tab_sections.sql", "'b0000000-0000-0000-0000-000000000027'"),
+            ("g2p_intake_form_ui_tab_sections.sql", "'e0000000-0000-0000-0000-000000000027'"),
+            ("g2p_register_sections.sql", "'refugee_lifecycle_section_01'"),
+        ):
+            sql = (META_DIR / sql_name).read_text(encoding="utf-8")
+            split = sql.upper().index("INSERT INTO")
+            self.assertIn(deleted_id, sql[:split], sql_name)
+            self.assertNotIn("lifecycle", sql[split:], sql_name)
+        rf_cols = {c.name for c in models.G2PRegisterRefugee.__table__.columns}
+        for col in ("lifecycle_status", "presence_status", "duplicate_check_result", "last_updated_at", "last_updated_by"):
+            self.assertNotIn(col, rf_cols)
+
+    def test_health_labels_drop_washington_group(self):
+        sql = (PKG_ROOT / "meta_data" / "registry-configurations" / "registry_languages.sql").read_text(encoding="utf-8")
+        domain = json.loads(re.findall(r"'(\{.*?\})'", sql, re.DOTALL)[-1])
+        self.assertEqual(domain["refugee_health_disability"], "Health & Disability")
+        for key in ("wg_seeing", "wg_hearing", "wg_walking", "wg_remembering", "wg_self_care", "wg_communicating"):
+            self.assertNotIn("Washington", domain[key])
+        for key in ("child_count", "programme_enrolled", "programme_enrolments", "edit_identity_document", "edit_specific_need"):
+            self.assertIn(key, domain)
+        for key in ("refugee_lifecycle", "lifecycle_status", "programmes_enrolled"):
+            self.assertNotIn(key, domain)
+
+    def test_legacy_registers_removed(self):
+        legacy = ("DisplacementHistory", "Relative", "Address", "EducationRecord", "OccupationSkill")
+        self.assertEqual(
+            set(REGISTER_IDS), {"Refugee", "IdentityDocument", "SpecificNeeds", "ProgrammeEnrolment"}
+        )
+        for name in legacy:
+            self.assertFalse(hasattr(models, f"G2PRegister{name}"), name)
+            self.assertFalse(hasattr(schemas, f"G2PRegisterSchema{name}"), name)
+            self.assertFalse(hasattr(services, f"G2PRegisterDomainService{name}"), name)
+        legacy_ids = [f"a0000000-0000-0000-0000-00000000000{n}" for n in (4, 6, 7, 8, 9)]
+        for sql_name in ("g2p_register_definitions.sql", "g2p_register_schemas.sql"):
+            sql = (META_DIR / sql_name).read_text(encoding="utf-8")
+            split = sql.upper().index("INSERT INTO")
+            for reg_id in legacy_ids:
+                self.assertIn(reg_id, sql[:split], f"{sql_name} should delete {reg_id}")
+                self.assertNotIn(reg_id, sql[split:], f"{sql_name} still inserts {reg_id}")
+        section_regs = {reg for _sid, reg, _schema in _parse_section_schemas()}
+        self.assertEqual(section_regs, set(REGISTER_IDS.values()))
 
     def test_id_generator_branches_on_lowercase_refugee(self):
         gen = G2PIdGeneratorService()
