@@ -3,7 +3,8 @@
 
 - RF-DEMO-0001..0025: existing records; only updates current_region & current_settlement
   when they differ.
-- RF-DEMO-0026..0095: 70 new coherent fictional refugee records inserted idempotently.
+- RF-DEMO-0026..0095: 70 new coherent fictional refugee records inserted idempotently,
+  each with its Targeting & Eligibility rows in the ProgrammeEnrolment register.
 - Manual records are never touched.
 """
 
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import random
 import sys
@@ -77,6 +79,40 @@ SURNAMES = [
 
 def _uid(key: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"refugee-demo:{key}"))
+
+
+def _enrolment_uid(refugee_id: str, programme: str) -> str:
+    """Same id the refugee-extension startup migration gives a copied enrolment."""
+    digest = hashlib.md5(f"{refugee_id}|programme-enrolment|{programme}".encode()).hexdigest()
+    return str(uuid.UUID(digest))
+
+
+def programmes_for(idx: int) -> list[str]:
+    """Valid PROGRAMME codes: two programmes for even records, one for odd."""
+    return ["WFP_GFA", "HEALTH_REFERRAL"] if idx % 2 == 0 else ["UNHCR_CBI"]
+
+
+def build_enrolment_rows(idx: int, refugee: dict[str, object]) -> list[dict[str, object]]:
+    rows = []
+    for prog in programmes_for(idx):
+        rows.append(
+            {
+                "internal_record_id": _enrolment_uid(str(refugee["internal_record_id"]), prog),
+                "link_internal_record_id": refugee["internal_record_id"],
+                "record_name": prog,
+                "record_status": "ACTIVE",
+                "record_status_reason": DEMO_TAG,
+                "created_by": SEEDER,
+                "created_at": NOW_TS,
+                "last_approved_by": SEEDER,
+                "last_approved_at": NOW_TS,
+                "search_text": f"{prog} {DEMO_TAG}",
+                "programme": prog,
+                # Registration date (refugee informed_consent_date is the same date).
+                "enrolment_date": refugee["informed_consent_date"],
+            }
+        )
+    return rows
 
 
 def _q(val: object) -> str:
@@ -174,11 +210,10 @@ def build_new_record(idx: int, func_id: str, reg: str, settle: str, rng: random.
         "arrival_date": arrival_dt.isoformat(),
         "current_region": reg,
         "current_settlement": settle,
-        "presence_status": "PRESENT" if idx % 11 != 0 else "TEMPORARILY_ABSENT",
         "legal_status": legal,
         "rsd_application_date": rsd_dt.isoformat(),
         "security_screening_status": "CLEARED" if idx % 6 != 0 else "PENDING",
-        "unaccompanied_separated_status": False,
+        "unaccompanied_separated_status": "NO",
         "has_serious_medical_condition": idx % 13 == 0,
         "wg_seeing": "NO_DIFFICULTY",
         "wg_hearing": "NO_DIFFICULTY",
@@ -186,16 +221,10 @@ def build_new_record(idx: int, func_id: str, reg: str, settle: str, rng: random.
         "wg_remembering": "NO_DIFFICULTY",
         "wg_self_care": "NO_DIFFICULTY",
         "wg_communicating": "NO_DIFFICULTY",
-        "programmes_enrolled": ["FOOD_ASSISTANCE", "HEALTHCARE"] if idx % 2 == 0 else ["CASH_ASSISTANCE"],
-        "enrolment_date": reg_dt.isoformat(),
         "auth_result": "FINGERPRINT_OK",
         "informed_consent_given": True,
         "informed_consent_date": reg_dt.isoformat(),
         "partner_data_sharing_consent": ["OPM", "UNHCR", "WFP"],
-        "lifecycle_status": "ACTIVE",
-        "duplicate_check_result": "UNIQUE",
-        "last_updated_at": NOW_TS,
-        "last_updated_by": SEEDER,
         "has_household": has_hh,
         "household_size": hh_size,
         "number_of_males": hh_males,
@@ -229,6 +258,8 @@ def main() -> None:
             print(f"  {s:<15} ({SETTLEMENT_TO_REGION[s]:<8}) {cnt}")
         print("Existing RF-DEMO-0001..0025: will update current_region & current_settlement if different.")
         print("New RF-DEMO-0026..0095: 70 records will be inserted if absent.")
+        enrol_cnt = sum(len(programmes_for(i)) for i in range(26, 96))
+        print(f"Programme enrolments for the new records: {enrol_cnt} rows inserted if absent.")
         print("Manual records: untouched.")
         return
 
@@ -247,14 +278,26 @@ def main() -> None:
         )
 
     # 2. Insert RF-DEMO-0026..0095 idempotently
+    enrolments: list[dict[str, object]] = []
     for idx, (func_id, reg, settle) in enumerate(assignments[25:], start=26):
         row = build_new_record(idx, func_id, reg, settle, rng)
+        enrolments.extend(build_enrolment_rows(idx, row))
         cols = ", ".join(row.keys())
         vals = ", ".join(_q(v) for v in row.values())
         print(
             f"INSERT INTO g2p_register_refugees ({cols}) VALUES ({vals}) "
             "ON CONFLICT (internal_record_id) DO NOTHING;"
         )
+
+    # 3. Targeting & Eligibility rows, in one statement. It is a WITH ... SELECT (not a bare
+    # INSERT) so seed-demo-refugees.sh keeps counting only refugee rows as "inserted".
+    cols = ", ".join(enrolments[0].keys())
+    values = ",\n  ".join("(" + ", ".join(_q(v) for v in e.values()) + ")" for e in enrolments)
+    print(
+        f"WITH ins AS (INSERT INTO g2p_register_programme_enrolments ({cols}) VALUES\n  {values}\n"
+        "  ON CONFLICT (internal_record_id) DO NOTHING RETURNING 1)\n"
+        "SELECT COUNT(*) AS programme_enrolments_inserted FROM ins;"
+    )
     print("COMMIT;")
 
 
