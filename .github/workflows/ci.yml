@@ -13,8 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: refugee-registry-ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Give each workflow attempt its own group: never cancel a running CI run.
+  group: refugee-registry-ci-${{ github.run_id }}-${{ github.run_attempt }}
+  cancel-in-progress: false
 
 jobs:
   python-validation:
