@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date
 from typing import Optional
 
 from openg2p_registry_core.schemas import (
@@ -13,12 +13,8 @@ from openg2p_registry_core.schemas import (
 
 from ..models.enums import (
     AuthResultEnum,
-    DuplicateCheckEnum,
-    ExitReasonEnum,
     HighestEducationLevelEnum,
     LegalStatusEnum,
-    PresenceStatusEnum,
-    RefugeeRecordStatusEnum,
     ReligionEnum,
     SecurityScreeningEnum,
     UnaccompaniedChildEnum,
@@ -45,8 +41,8 @@ class G2PSchemaRefugee:
     legal_status: Optional[LegalStatusEnum] = None
     rsd_application_date: Optional[date] = None
     security_screening_status: Optional[SecurityScreeningEnum] = None
-    presence_status: Optional[PresenceStatusEnum] = None
     unaccompanied_separated_status: Optional[UnaccompaniedChildEnum] = None
+    child_count: Optional[int] = None
     wg_seeing: Optional[WashingtonGroupAnswerEnum] = None
     wg_hearing: Optional[WashingtonGroupAnswerEnum] = None
     wg_walking: Optional[WashingtonGroupAnswerEnum] = None
@@ -54,19 +50,11 @@ class G2PSchemaRefugee:
     wg_self_care: Optional[WashingtonGroupAnswerEnum] = None
     wg_communicating: Optional[WashingtonGroupAnswerEnum] = None
     has_serious_medical_condition: Optional[bool] = None
-    programmes_enrolled: Optional[list[str]] = None
-    enrolment_date: Optional[date] = None
-    exit_date: Optional[date] = None
-    exit_reason: Optional[ExitReasonEnum] = None
     auth_result: Optional[AuthResultEnum] = None
     informed_consent_given: Optional[bool] = None
     informed_consent_date: Optional[date] = None
     partner_data_sharing_consent: Optional[list[str]] = None
     consent_document_id: Optional[str] = None
-    lifecycle_status: Optional[RefugeeRecordStatusEnum] = None
-    duplicate_check_result: Optional[DuplicateCheckEnum] = None
-    last_updated_at: Optional[datetime] = None
-    last_updated_by: Optional[str] = None
 
     # Household Details section
     has_household: Optional[bool] = None
