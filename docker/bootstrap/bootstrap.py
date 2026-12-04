@@ -30,6 +30,13 @@ REFUGEE_ROLES = [
     "Reference Data Specialist",
 ]
 
+PORTAL_HUB_ROLES = [
+    "portal_intake",
+    "portal_registry",
+    "portal_pbms",
+    "portal_dashboard",
+]
+
 
 def _req_json(url: str, method: str = "GET", data=None, token: str | None = None):
     headers = {}
@@ -93,6 +100,7 @@ def bootstrap_keycloak() -> None:
     demo_pass = os.environ["REFUGEE_DEMO_USER_PASSWORD"]
     ui_port = os.environ.get("REFUGEE_UI_PORT", "3150")
     iam_port = os.environ.get("REFUGEE_IAM_PORT", "8220")
+    portal_hub_port = os.environ.get("PORTAL_HUB_PORT", "5173")
 
     print(f"[bootstrap] Configuring Keycloak realm '{realm}' at {kc} ...")
     tok = _req_json(
@@ -148,6 +156,33 @@ def bootstrap_keycloak() -> None:
             "directAccessGrantsEnabled": False,
             "fullScopeAllowed": False,
         },
+        {
+            "clientId": "portal-hub",
+            "name": "Refugee Staff Portal Hub",
+            "enabled": True,
+            "protocol": "openid-connect",
+            "publicClient": True,
+            "standardFlowEnabled": True,
+            "implicitFlowEnabled": False,
+            "directAccessGrantsEnabled": True,
+            "rootUrl": f"http://localhost:{portal_hub_port}",
+            "baseUrl": f"http://localhost:{portal_hub_port}/",
+            "redirectUris": [
+                f"http://localhost:{portal_hub_port}/*",
+                f"http://127.0.0.1:{portal_hub_port}/*",
+            ],
+            "webOrigins": [
+                f"http://localhost:{portal_hub_port}",
+                f"http://127.0.0.1:{portal_hub_port}",
+            ],
+            "attributes": {
+                "pkce.code.challenge.method": "S256",
+                "post.logout.redirect.uris": (
+                    f"http://localhost:{portal_hub_port}/*##"
+                    f"http://127.0.0.1:{portal_hub_port}/*"
+                ),
+            },
+        },
     ]
 
     existing = {c["clientId"]: c for c in _req_json(f"{kc}/admin/realms/{realm}/clients", token=tok)}
@@ -190,6 +225,13 @@ def bootstrap_keycloak() -> None:
             token=tok,
         )
 
+    for rname in PORTAL_HUB_ROLES:
+        _req_json(f"{kc}/admin/realms/{realm}/roles", method="POST", data={"name": rname}, token=tok)
+    realm_roles_by_name = {
+        r["name"]: r for r in _req_json(f"{kc}/admin/realms/{realm}/roles", token=tok)
+    }
+    hub_roles = [realm_roles_by_name[r] for r in PORTAL_HUB_ROLES if r in realm_roles_by_name]
+
     for uname, fn, ln, email in [
         ("staff", "Staff", "Registrar", "staff@refugee.local"),
         ("alex.carter", "Alex", "Carter", "alex.carter@refugee.local"),
@@ -216,6 +258,13 @@ def bootstrap_keycloak() -> None:
             data=[rf_roles[r] for r in REFUGEE_ROLES],
             token=tok,
         )
+        if hub_roles:
+            _req_json(
+                f"{kc}/admin/realms/{realm}/users/{uid}/role-mappings/realm",
+                method="POST",
+                data=hub_roles,
+                token=tok,
+            )
     print("[bootstrap] Keycloak realm, clients, roles, and users ready.")
 
 
