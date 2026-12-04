@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Idempotent Uganda-context demo-data loader for Refugee Registry.
 
-Inspects target columns from information_schema and upserts 25 refugees
-(RF-DEMO-0001..0025) plus IdentityDocument, SpecificNeeds and ProgrammeEnrolment
+Inspects target columns from information_schema and upserts 100 refugees
+(RF-DEMO-0001..0100) plus IdentityDocument, SpecificNeeds and ProgrammeEnrolment
 rows tagged with created_by='demo-seeder' and record_status_reason='DEMO'.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import os
+import random
 import uuid
 import psycopg2
 from psycopg2.extras import Json
@@ -100,6 +102,176 @@ REFUGEES = [
     ("RF-DEMO-0025", "Ibrahim", "FARAH", "MALE", "2011-12-27", False, "Mogadishu, Somalia", "SOM", "SOM", "SINGLE", ["SO"], "2024-09-12", "2024-09-25", ["UNHCR_CBI"], "PRESENT", "RECOGNISED_REFUGEE", None, "CLEARED", "NO", False, "NO_DIFFICULTY", "NO_DIFFICULTY"),
 ]
 
+# 100 assignments: 85 in the 5 primary settlements, 15 across other districts/regions
+SETTLEMENT_TO_REGION: dict[str, str] = {
+    "NAKIVALE": "WESTERN",
+    "BIDI_BIDI": "NORTHERN",
+    "ADJUMANI": "NORTHERN",
+    "RHINO_CAMP": "NORTHERN",
+    "KIRYANDONGO": "WESTERN",
+    "KAMPALA": "CENTRAL",
+    "WAKISO": "CENTRAL",
+    "MUKONO": "CENTRAL",
+    "JINJA": "EASTERN",
+    "MBALE": "EASTERN",
+    "SOROTI": "EASTERN",
+    "HOIMA": "WESTERN",
+    "KYEGEGWA": "WESTERN",
+    "ARUA_CITY": "NORTHERN",
+    "OBONGI": "NORTHERN",
+}
+
+SETTLEMENT_PLAN: list[tuple[str, int]] = [
+    ("NAKIVALE", 23),
+    ("BIDI_BIDI", 20),
+    ("ADJUMANI", 16),
+    ("RHINO_CAMP", 14),
+    ("KIRYANDONGO", 12),
+    ("KAMPALA", 3),
+    ("WAKISO", 2),
+    ("MUKONO", 1),
+    ("JINJA", 2),
+    ("MBALE", 2),
+    ("SOROTI", 1),
+    ("HOIMA", 1),
+    ("KYEGEGWA", 1),
+    ("ARUA_CITY", 1),
+    ("OBONGI", 1),
+]
+
+PROFILES_BY_ORIGIN = [
+    ("SSD", "SSD", ["AR", "SW"], ["Juba", "Yei", "Torit", "Malakal", "Wau"]),
+    ("COD", "COD", ["SW", "LN"], ["Goma", "Bukavu", "Bunia", "Beni", "Uvira"]),
+    ("SOM", "SOM", ["SO", "AR"], ["Mogadishu", "Kismayo", "Baidoa", "Hargeisa"]),
+    ("ERI", "ERI", ["AR", "AM"], ["Asmara", "Keren", "Massawa"]),
+    ("SDN", "SDN", ["AR"], ["Khartoum", "Nyala", "El Fasher", "Port Sudan"]),
+    ("OTHER", "BDI", ["SW"], ["Bujumbura", "Gitega", "Ngozi"]),
+    ("OTHER", "RWA", ["SW"], ["Kigali", "Gisenyi", "Huye"]),
+]
+
+GIVEN_MALE = [
+    "Deng", "Emmanuel", "Joseph", "Abdi", "Hassan", "Jean", "Patrick",
+    "Samuel", "Yusuf", "Ibrahim", "Moses", "Daniel", "Omar", "David",
+    "Peter", "Simon", "Dawit", "Bereket", "Tariq", "Kofi",
+]
+GIVEN_FEMALE = [
+    "Amina", "Grace", "Mary", "Halima", "Fatuma", "Chantal", "Esperance",
+    "Sarah", "Nadia", "Zainab", "Esther", "Rebecca", "Faduma", "Beatrice",
+    "Miriam", "Rahel", "Selam", "Khadija", "Claire", "Joyce",
+]
+SURNAMES = [
+    "Garang", "Mabior", "Kabila", "Mukendi", "Farah", "Mohamed", "Tesfay",
+    "Gebre", "Osman", "Suliman", "Nkurunziza", "Habimana", "Lado", "Wani",
+    "Kagame", "Bakari", "Oromo", "Duku", "Ndayisaba", "Kassim",
+]
+
+
+def _build_assignment_list() -> list[tuple[str, str, str]]:
+    """Return 100 (func_id, region_code, settlement_code) tuples deterministically."""
+    rng = random.Random(20250215)
+    pool: list[str] = []
+    for code, count in SETTLEMENT_PLAN:
+        pool.extend([code] * count)
+    assert len(pool) == 100
+    rng.shuffle(pool)
+    return [
+        (f"RF-DEMO-{i:04d}", SETTLEMENT_TO_REGION[settle], settle)
+        for i, settle in enumerate(pool, start=1)
+    ]
+
+
+def _build_generated_refugee(
+    idx: int, func_id: str, reg: str, settle: str, rng: random.Random
+) -> tuple[dict, list[str], str]:
+    gender = "MALE" if idx % 2 == 0 else "FEMALE"
+    given = (GIVEN_MALE if gender == "MALE" else GIVEN_FEMALE)[idx % 20].title()
+    surname = SURNAMES[(idx * 3 + rng.randint(0, 5)) % len(SURNAMES)].title()
+    origin, nat, langs, pobs = PROFILES_BY_ORIGIN[idx % len(PROFILES_BY_ORIGIN)]
+    pob = pobs[idx % len(pobs)]
+
+    age_years = 18 + (idx * 7) % 50
+    dob_dt = dt.date(2025, 1, 1) - dt.timedelta(days=age_years * 365 + (idx * 19) % 300)
+    arrival_dt = dt.date(2021, 1, 15) + dt.timedelta(days=(idx * 31) % 1400)
+    reg_dt = arrival_dt + dt.timedelta(days=14)
+    rsd_dt = arrival_dt + dt.timedelta(days=7)
+
+    legal = (
+        "RECOGNISED_REFUGEE"
+        if idx % 4 != 0
+        else ("ASYLUM_SEEKER_LODGED" if idx % 8 == 0 else "ASYLUM_SEEKER_PENDING_INTERVIEW")
+    )
+    marital = ["SINGLE", "MARRIED", "MARRIED", "WIDOWED", "DIVORCED"][idx % 5]
+    has_hh = idx % 5 != 0
+    if has_hh:
+        hh_size = 2 + (idx % 6)
+        hh_males = max(1, hh_size // 2)
+        hh_females = hh_size - hh_males
+        hh_children = max(0, hh_size - 2)
+        is_head = idx % 2 == 0
+        rel_head = None if is_head else ("SPOUSE" if idx % 3 == 0 else "CHILD")
+        hh_phone = f"+25677{2000000 + idx:07d}"
+        hh_addr = f"{settle.replace('_', ' ').title()} Zone {(idx % 5) + 1}"
+    else:
+        hh_size = hh_males = hh_females = hh_children = is_head = rel_head = hh_phone = hh_addr = None
+
+    rec_name = f"{given} {surname}"
+    search_txt = (
+        f"{func_id} {given} {surname} {gender} {origin} {nat} {legal} "
+        f"{' '.join(langs)} {pob} {reg} {settle} {DEMO_TAG}"
+    )
+    progs = ["WFP_GFA", "HEALTH_REFERRAL"] if idx % 2 == 0 else ["UNHCR_CBI"]
+    row = {
+        "internal_record_id": _uid(func_id),
+        "functional_record_id": func_id,
+        "record_name": rec_name,
+        "record_status": "ACTIVE",
+        "record_status_reason": DEMO_TAG,
+        "created_by": SEEDER,
+        "created_at": NOW_TS,
+        "last_approved_by": SEEDER,
+        "last_approved_at": NOW_TS,
+        "search_text": search_txt,
+        "first_name": given,
+        "given_name": given,
+        "last_name": surname,
+        "gender": gender,
+        "birth_date": dob_dt.isoformat(),
+        "is_birth_date_estimated": idx % 7 == 0,
+        "place_of_birth": pob,
+        "country_of_origin": origin,
+        "nationality": nat,
+        "marital_status": marital,
+        "languages_known": langs,
+        "arrival_date": arrival_dt.isoformat(),
+        "current_region": reg,
+        "current_settlement": settle,
+        "legal_status": legal,
+        "rsd_application_date": rsd_dt.isoformat(),
+        "security_screening_status": "CLEARED" if idx % 6 != 0 else "PENDING",
+        "unaccompanied_separated_status": "NO",
+        "has_serious_medical_condition": idx % 13 == 0,
+        "wg_seeing": "NO_DIFFICULTY",
+        "wg_hearing": "NO_DIFFICULTY",
+        "wg_walking": "NO_DIFFICULTY" if idx % 9 != 0 else "SOME_DIFFICULTY",
+        "wg_remembering": "NO_DIFFICULTY",
+        "wg_self_care": "NO_DIFFICULTY",
+        "wg_communicating": "NO_DIFFICULTY",
+        "auth_result": "FINGERPRINT_OK",
+        "informed_consent_given": True,
+        "informed_consent_date": reg_dt.isoformat(),
+        "partner_data_sharing_consent": ["OPM", "UNHCR", "WFP"],
+        "has_household": has_hh,
+        "household_size": hh_size,
+        "number_of_males": hh_males,
+        "number_of_females": hh_females,
+        "number_of_children_under_18": hh_children,
+        "is_head_of_household": is_head,
+        "relationship_to_head": rel_head,
+        "household_phone": hh_phone,
+        "household_address": hh_addr,
+    }
+    return row, progs, reg_dt.isoformat()
+
 
 def main() -> None:
     conn = psycopg2.connect(
@@ -112,17 +284,20 @@ def main() -> None:
     cols_cache: dict[str, set[str]] = {}
     ref_ids: list[str] = []
     enrolment_cnt = 0
+    assignments = _build_assignment_list()
+    rng = random.Random(20250216)
 
     try:
         with conn:
             with conn.cursor() as cur:
-                # 1. Refugees
+                # 1. Core 25 Refugees (RF-DEMO-0001..0025) with region & settlement
                 for idx, r in enumerate(REFUGEES):
                     (
                         func_id, given, surname, gender, dob, dob_est, pob,
                         origin, nat, marital, langs, arrival, reg_date, progs,
                         _presence, legal, rsd_dt, screen, uasc, med, wg_see, wg_walk,
                     ) = r
+                    _, reg_code, settle_code = assignments[idx]
                     has_hh = (idx % 5 != 0)  # 20 with household, 5 without
                     if has_hh:
                         hh_size = 2 + (idx % 5)
@@ -133,13 +308,13 @@ def main() -> None:
                         rel_opts = ["SPOUSE", "CHILD", "PARENT", "SIBLING", "OTHER_RELATIVE"]
                         rel_head = None if is_head else rel_opts[idx % len(rel_opts)]
                         hh_phone = f"+25677{1000000 + idx:07d}"
-                        hh_addr = f"Zone {chr(65 + (idx % 4))}, Block {(idx % 8) + 1}, Nakivale Settlement"
+                        hh_addr = f"Zone {chr(65 + (idx % 4))}, Block {(idx % 8) + 1}, {settle_code.replace('_', ' ').title()}"
                     else:
                         hh_size = hh_males = hh_females = hh_children = is_head = rel_head = hh_phone = hh_addr = None
                     ref_id = _uid(func_id)
                     ref_ids.append(ref_id)
                     rec_name = f"{given} {surname}"
-                    search_txt = f"{func_id} {given} {surname} {gender} {origin} {nat} {legal} {' '.join(langs)} {pob} {DEMO_TAG}"
+                    search_txt = f"{func_id} {given} {surname} {gender} {origin} {nat} {legal} {' '.join(langs)} {pob} {reg_code} {settle_code} {DEMO_TAG}"
                     _upsert_row(
                         cur,
                         "g2p_register_refugees",
@@ -167,6 +342,8 @@ def main() -> None:
                             "marital_status": marital,
                             "languages_known": langs,
                             "arrival_date": arrival,
+                            "current_region": reg_code,
+                            "current_settlement": settle_code,
                             "legal_status": legal,
                             "rsd_application_date": rsd_dt,
                             "security_screening_status": screen,
@@ -198,6 +375,34 @@ def main() -> None:
                     )
 
                     # Targeting & Eligibility: one ProgrammeEnrolment row per programme
+                    for prog in progs:
+                        _upsert_row(
+                            cur,
+                            "g2p_register_programme_enrolments",
+                            cols_cache,
+                            {
+                                "internal_record_id": _enrolment_uid(ref_id, prog),
+                                "link_internal_record_id": ref_id,
+                                "record_name": prog,
+                                "record_status": "ACTIVE",
+                                "record_status_reason": DEMO_TAG,
+                                "created_by": SEEDER,
+                                "created_at": NOW_TS,
+                                "last_approved_by": SEEDER,
+                                "last_approved_at": NOW_TS,
+                                "search_text": f"{prog} {DEMO_TAG}",
+                                "programme": prog,
+                                "enrolment_date": reg_date,
+                            },
+                        )
+                        enrolment_cnt += 1
+
+                # 1b. Additional 75 generated refugees (RF-DEMO-0026..0100) + enrolments
+                for idx, (func_id, reg_code, settle_code) in enumerate(assignments[25:], start=26):
+                    row, progs, reg_date = _build_generated_refugee(idx, func_id, reg_code, settle_code, rng)
+                    ref_id = row["internal_record_id"]
+                    ref_ids.append(ref_id)
+                    _upsert_row(cur, "g2p_register_refugees", cols_cache, row)
                     for prog in progs:
                         _upsert_row(
                             cur,
