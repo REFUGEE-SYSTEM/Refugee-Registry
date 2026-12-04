@@ -141,6 +141,29 @@ def validate_and_normalize_household(record: dict) -> None:
             record["relationship_to_head"] = norm_rel
 
 
+def age_in_years(birth_date: date | None, today: date | None = None) -> int | None:
+    """Full years between birth_date and today; None if unknown or in the future."""
+    if birth_date is None:
+        return None
+    today = today or date.today()
+    years = today.year - birth_date.year
+    if (today.month, today.day) < (birth_date.month, birth_date.day):
+        years -= 1
+    return years if years >= 0 else None
+
+
+def set_age_from_birth_date(record: dict) -> None:
+    """Derive the stored age from birth_date.
+
+    Age is never taken from the client. It is only (re)computed when the record
+    carries birth_date, so partial updates that leave birth_date untouched keep
+    the stored age as is.
+    """
+    record.pop("age", None)
+    if "birth_date" in record:
+        record["age"] = age_in_years(parse_date(record.get("birth_date")))
+
+
 class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -158,6 +181,7 @@ class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
             validate_and_normalize_child_count(record)
             validate_and_normalize_location(record, strict=True)
             self._normalize(record)
+            set_age_from_birth_date(record)
 
     def _validate_dates(self, record: dict) -> None:
         today = date.today()
