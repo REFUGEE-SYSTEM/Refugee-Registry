@@ -48,6 +48,9 @@ class G2PRefugee:
     current_region: Mapped[str] = mapped_column(String, nullable=True)
     current_settlement: Mapped[str] = mapped_column(String, nullable=True)
     is_birth_date_estimated: Mapped[bool] = mapped_column(Boolean, nullable=True)  # B06
+    # Age in full years, derived from birth_date on every save (never entered by users).
+    # Refresh stored values with scripts/upgrade-refugee-age.sh --yes.
+    age: Mapped[int] = mapped_column(Integer, nullable=True)
     nationality: Mapped[str] = mapped_column(String, nullable=True)  # B09
     legal_status: Mapped[LegalStatusEnum] = mapped_column(String, nullable=True)  # E01
     rsd_application_date: Mapped[date] = mapped_column(Date, nullable=True)  # E03
