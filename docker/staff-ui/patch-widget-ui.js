@@ -55,6 +55,14 @@ const PATCHES = [
     from: '["text","textarea","number","boolean","date","datetime","select","radio","checkbox","file","table","dialog-table","phone","display","profile","header-section","scores-display","id-authentication","register-lookup","parent-lookup","multi-select","geo-hierarchy"]',
     to: '["text","textarea","number","boolean","date","datetime","select","radio","checkbox","file","table","dialog-table","phone","display","profile","header-section","scores-display","id-authentication","register-lookup","parent-lookup","multi-select","geo-hierarchy","age"]',
   },
+  {
+    // Fix BooleanWidget radio "No" option: upstream sets local UI state and
+    // calls onChange(null) instead of onChange(false), so "No" is saved as NULL.
+    name: "boolean radio No sends false instead of null",
+    dirs: ["static/chunks"],
+    from: 'checked:!1===x||b,onChange:()=>{v(!0),E(null)}',
+    to: 'checked:!1===x,onChange:()=>{v(!1),E(!1)}',
+  },
 ];
 
 function listJs(dir) {
