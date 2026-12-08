@@ -18,3 +18,8 @@ from .specific_needs import (
     G2PRegisterHistorySchemaSpecificNeeds,
     G2PRegisterSchemaSpecificNeeds,
 )
+from .uasc_child import (
+    G2PIntakeFormSchemaUASCChild,
+    G2PRegisterHistorySchemaUASCChild,
+    G2PRegisterSchemaUASCChild,
+)

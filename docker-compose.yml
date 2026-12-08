@@ -418,7 +418,8 @@ services:
 
   staff-ui:
     build:
-      context: ./docker/staff-ui
+      context: .
+      dockerfile: ./docker/staff-ui/Dockerfile
     image: refugee-registry-staff-ui:cascade
     depends_on:
       staff-api:
@@ -435,6 +436,7 @@ services:
       PARTNER_IMPORT_EXPORT_ENABLE: "true"
       PAGE_SIZE: "10"
       IAM_URL: "http://iam-staff-api:8000"
+      PUBLIC_IAM_URL: "http://localhost:${REFUGEE_IAM_PORT:-8220}"
       KEYCLOAK_LOGOUT_URL: "http://localhost:${REFUGEE_KEYCLOAK_PORT:-8280}/realms/${REFUGEE_KEYCLOAK_REALM:-refugee}/protocol/openid-connect/logout"
       LOGIN_PROVIDER_ID: "1"
       APPLICATION_MNEMONIC: ${REFUGEE_KEYCLOAK_CLIENT_ID:-refugee-registry-staff-portal}

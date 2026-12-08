@@ -175,5 +175,7 @@
   "refugee_lifecycle": "Record Lifecycle",
   "last_updated_at": "Last Updated Date",
   "functional_record_id": "Individual Registration No.",
-  "photo": "Photo"
+  "photo": "Photo",
+  "add_uasc_child": "Add Unaccompanied or Separated Child",
+  "edit_uasc_child": "Edit Unaccompanied or Separated Child"
 }

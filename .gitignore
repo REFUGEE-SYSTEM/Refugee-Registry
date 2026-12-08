@@ -16,6 +16,9 @@ build/
 
 # Node / UI
 node_modules/
+ui/staff-ui/.app/
+ui/staff-ui/.app-clone-tmp/
+ui/staff-ui/.deps-stamp
 
 # Runtime / Logs / Local State
 logs/
