@@ -21,10 +21,10 @@ const PATCHES = [
     to: 'className:"w-full sm:w-[180px] max-w-full h-[30px] px-3 owt-shadow-sm text-left flex items-center justify-between gap-2 cursor-pointer"',
   },
   {
-    name: "select placeholder when no options",
+    name: "select placeholder when no options and exclude existing in dialog-table",
     dirs: ["static/chunks"],
     from: 'children:[eF.jsx("option",{value:"",children:A?.("common.select")}),s.map(',
-    to: 'children:[eF.jsx("option",{value:"",children:0===s.length&&c["widget-placeholder"]?tS(A,c["widget-placeholder"]):A?.("common.select")}),s.map(',
+    to: 'children:[eF.jsx("option",{value:"",children:0===s.length&&c["widget-placeholder"]?tS(A,c["widget-placeholder"]):A?.("common.select")}),(Array.isArray(c._excludeValues)&&c._excludeValues.length>0?s.filter(o=>!c._excludeValues.includes(o.value)||String(o.value)===String(t)):s).map(',
   },
   {
     // New read-only "age" widget. It computes age in full years from the date
@@ -62,6 +62,14 @@ const PATCHES = [
     dirs: ["static/chunks"],
     from: 'checked:!1===x||b,onChange:()=>{v(!0),E(null)}',
     to: 'checked:!1===x,onChange:()=>{v(!1),E(!1)}',
+  },
+  {
+    // Exclude already-enrolled programmes from the Programme Enrolled dropdown
+    // when adding (or editing another row) in dialog-table.
+    name: "dialog-table exclude already-selected programme options",
+    dirs: ["static/chunks"],
+    from: '$=e=>{let t=e["column-key"],r=S(B,t),l=ed(e["widget-data-options"],W,!!(e["widget-required"]||e["widget-data-validation"]?.required));return eF.jsx(ix,{col:e,cellWidgetId:r,isRequired:l,isReadonly:g},`${B}-${t}`)}',
+    to: '$=e=>{let t=e["column-key"],r=S(B,t),l=ed(e["widget-data-options"],W,!!(e["widget-required"]||e["widget-data-validation"]?.required)),_col="programme"===t?{...e,_excludeValues:c.filter((_r,_i)=>("edit"!==b||_i!==y)&&_r?.edit_action!=="DELETE").map(_r=>_r[t]).filter(Boolean)}:e;return eF.jsx(ix,{col:_col,cellWidgetId:r,isRequired:l,isReadonly:g},`${B}-${t}`)}',
   },
 ];
 

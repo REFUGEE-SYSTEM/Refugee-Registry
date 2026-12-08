@@ -15,10 +15,9 @@ _logger = logging.getLogger("g2p-register-domain-service")
 
 
 def _enum_fields() -> dict:
-    from ..models.enums import ExitReasonEnum, ProgrammeEnum
+    from ..models.enums import ExitReasonEnum
 
     return {
-        "programme": ProgrammeEnum,
         "exit_reason": ExitReasonEnum,
     }
 

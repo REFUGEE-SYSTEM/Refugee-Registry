@@ -7,11 +7,11 @@ from openg2p_registry_core.schemas import (
     G2PRegisterHistorySchema,
 )
 
-from ..models.enums import ExitReasonEnum, ProgrammeEnum
+from ..models.enums import ExitReasonEnum
 
 
 class G2PSchemaProgrammeEnrolment:
-    programme: Optional[ProgrammeEnum] = None
+    programme: Optional[str] = None
     enrolment_date: Optional[date] = None
     exit_date: Optional[date] = None
     exit_reason: Optional[ExitReasonEnum] = None
