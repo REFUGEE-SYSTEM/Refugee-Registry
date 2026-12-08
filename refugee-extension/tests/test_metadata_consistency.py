@@ -320,20 +320,21 @@ class MetadataConsistencyTests(unittest.TestCase):
     def test_child_count_shown_only_for_unaccompanied_or_separated(self):
         sections = {sid: schema for sid, _reg, schema in _parse_section_schemas()}
         widgets = {w["widget-id"]: w for w in _iter_widgets(sections["refugee_protection_uasc_section_01"])}
-        self.assertEqual(list(widgets), ["unaccompanied_separated_status", "child_count"])
-        child = widgets["child_count"]
-        # Native number box (browser up/down arrows): text widget with inputType number.
-        self.assertEqual(child["widget"], "text")
-        self.assertEqual(child["widget-data-format"], {"inputType": "number", "characterType": "numeric"})
-        self.assertEqual(child["widget-data-path"], f"{REGISTER_IDS['Refugee']}.child_count")
-        (action,) = child["widget-data-options"]["actions"]
-        self.assertEqual(action["action"], "show")
-        cond = action["condition"]
-        self.assertEqual(cond["field"], "unaccompanied_separated_status")
-        self.assertEqual(cond["operator"], "contains")
-        # The UI has no "in" operator: the substring must select exactly these codes.
-        shown = {e.value for e in UnaccompaniedChildEnum if cond["value"] in e.value}
-        self.assertEqual(shown, {"UNACCOMPANIED", "SEPARATED"})
+        self.assertEqual(list(widgets), ["uasc_child_table"])
+        table = widgets["uasc_child_table"]
+        self.assertEqual(table["widget"], "dialog-table")
+        self.assertEqual(table["widget-data-path"], f"{REGISTER_IDS['UASCChild']}.records")
+        cols = {c["column-key"]: c for c in table["widget-data-columns"]}
+        self.assertEqual(list(cols), ["unaccompanied_separated_status", "child_count"])
+        self.assertEqual(
+            cols["unaccompanied_separated_status"]["widget-data-source"]["params"]["attribute_id"],
+            "UNACCOMPANIED_CHILD",
+        )
+        self.assertEqual({e.value for e in UnaccompaniedChildEnum}, {"UNACCOMPANIED", "SEPARATED"})
+        child = cols["child_count"]
+        self.assertEqual(child["widget"], "number")
+        self.assertEqual(child["widget-data-format"], {"numericType": "integer"})
+        self.assertEqual(child["widget-data-validation"], {"min": 1})
 
     def test_record_lifecycle_removed_everywhere(self):
         sections = {sid for sid, _reg, _schema in _parse_section_schemas()}
@@ -367,7 +368,8 @@ class MetadataConsistencyTests(unittest.TestCase):
     def test_legacy_registers_removed(self):
         legacy = ("DisplacementHistory", "Relative", "Address", "EducationRecord", "OccupationSkill")
         self.assertEqual(
-            set(REGISTER_IDS), {"Refugee", "IdentityDocument", "SpecificNeeds", "ProgrammeEnrolment"}
+            set(REGISTER_IDS),
+            {"Refugee", "IdentityDocument", "SpecificNeeds", "ProgrammeEnrolment", "UASCChild"},
         )
         for name in legacy:
             self.assertFalse(hasattr(models, f"G2PRegister{name}"), name)
