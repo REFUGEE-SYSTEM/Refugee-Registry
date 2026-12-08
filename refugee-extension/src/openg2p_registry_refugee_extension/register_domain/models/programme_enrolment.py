@@ -6,7 +6,7 @@ from sqlalchemy import Date, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..services import G2PRegisterDomainServiceProgrammeEnrolment
-from .enums import ExitReasonEnum, ProgrammeEnum
+from .enums import ExitReasonEnum
 
 
 class G2PProgrammeEnrolment:
@@ -15,7 +15,7 @@ class G2PProgrammeEnrolment:
     One row per programme a refugee is enrolled in.
     """
 
-    programme: Mapped[ProgrammeEnum] = mapped_column(String, nullable=True)  # M04
+    programme: Mapped[str] = mapped_column(String, nullable=True)  # M04
     enrolment_date: Mapped[date] = mapped_column(Date, nullable=True)  # M05
     exit_date: Mapped[date] = mapped_column(Date, nullable=True)  # M05
     exit_reason: Mapped[ExitReasonEnum] = mapped_column(String, nullable=True)  # M05
