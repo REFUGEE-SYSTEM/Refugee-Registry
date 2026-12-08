@@ -28,3 +28,8 @@ from .specific_needs import (
     G2PRegisterHistorySpecificNeeds,
     G2PRegisterSpecificNeeds,
 )
+from .uasc_child import (
+    G2PIntakeFormUASCChild,
+    G2PRegisterHistoryUASCChild,
+    G2PRegisterUASCChild,
+)
