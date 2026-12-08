@@ -14,10 +14,10 @@ INSERT INTO "public"."g2p_register_ui_tab_sections" ("tab_section_id","register_
 ('b0000000-0000-0000-0000-000000000004','a0000000-0000-0000-0000-000000000002','refugee_overview_tab','refugee_header_section_01',5),
 ('b0000000-0000-0000-0000-000000000005','a0000000-0000-0000-0000-000000000002','refugee_overview_tab','refugee_personal_info_section_01',10),
 ('b0000000-0000-0000-0000-000000000028','a0000000-0000-0000-0000-000000000002','refugee_overview_tab','refugee_household_section_01',20),
+('b0000000-0000-0000-0000-000000000022','a0000000-0000-0000-0000-000000000002','refugee_overview_tab','refugee_protection_uasc_section_01',25),
 ('b0000000-0000-0000-0000-000000000007','a0000000-0000-0000-0000-000000000002','refugee_documents_tab','refugee_identity_document_section_01',10),
 ('b0000000-0000-0000-0000-000000000020','a0000000-0000-0000-0000-000000000002','refugee_displacement_tab','refugee_legal_status_section_01',10),
 ('b0000000-0000-0000-0000-000000000009','a0000000-0000-0000-0000-000000000002','refugee_specific_needs_tab','refugee_specific_needs_section_01',10),
-('b0000000-0000-0000-0000-000000000022','a0000000-0000-0000-0000-000000000002','refugee_specific_needs_tab','refugee_protection_uasc_section_01',20),
 ('b0000000-0000-0000-0000-000000000023','a0000000-0000-0000-0000-000000000002','refugee_health_disability_tab','refugee_health_disability_section_01',10),
 ('b0000000-0000-0000-0000-000000000024','a0000000-0000-0000-0000-000000000002','refugee_targeting_tab','refugee_targeting_section_01',10),
 ('b0000000-0000-0000-0000-000000000026','a0000000-0000-0000-0000-000000000002','refugee_consent_tab','refugee_consent_section_01',10)

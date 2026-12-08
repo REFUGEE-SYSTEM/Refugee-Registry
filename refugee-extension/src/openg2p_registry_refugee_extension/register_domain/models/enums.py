@@ -126,7 +126,6 @@ class UnaccompaniedChildEnum(StrEnum):
 
     UNACCOMPANIED = "UNACCOMPANIED"
     SEPARATED = "SEPARATED"
-    NO = "NO"
 
 
 class WashingtonGroupAnswerEnum(StrEnum):

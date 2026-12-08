@@ -17,13 +17,6 @@
       "value_display": "Separated",
       "sort_order": 2,
       "display_i18n": {}
-    },
-    {
-      "value_id": "NO",
-      "value_code": "NO",
-      "value_display": "No",
-      "sort_order": 3,
-      "display_i18n": {}
     }
   ]
 }

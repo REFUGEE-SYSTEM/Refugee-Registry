@@ -14,7 +14,8 @@ INSERT INTO "public"."g2p_register_definitions" ("register_id","register_mnemoni
 ('a0000000-0000-0000-0000-000000000002','Refugee','Refugees','Refugee Individual Register',NULL,1,'TRUE','REGISTER',NULL,NULL,'','TRUE','TRUE',70,'FALSE','FALSE','TRUE',730,30),
 ('a0000000-0000-0000-0000-000000000003','IdentityDocument','Identity Documents','Refugee Identity Documents Table','a0000000-0000-0000-0000-000000000002',10,'FALSE','TABLE',NULL,NULL,NULL,'FALSE','FALSE',0,'FALSE','FALSE','FALSE',730,30),
 ('a0000000-0000-0000-0000-000000000005','SpecificNeeds','Specific Needs','Refugee Specific Needs Table','a0000000-0000-0000-0000-000000000002',30,'FALSE','TABLE',NULL,NULL,NULL,'FALSE','FALSE',0,'FALSE','FALSE','FALSE',730,30),
-('a0000000-0000-0000-0000-000000000010','ProgrammeEnrolment','Programme Enrolments','Refugee Programme Enrolments Table (Targeting & Eligibility)','a0000000-0000-0000-0000-000000000002',80,'FALSE','TABLE',NULL,NULL,NULL,'FALSE','FALSE',0,'FALSE','FALSE','FALSE',730,30)
+('a0000000-0000-0000-0000-000000000010','ProgrammeEnrolment','Programme Enrolments','Refugee Programme Enrolments Table (Targeting & Eligibility)','a0000000-0000-0000-0000-000000000002',80,'FALSE','TABLE',NULL,NULL,NULL,'FALSE','FALSE',0,'FALSE','FALSE','FALSE',730,30),
+('a0000000-0000-0000-0000-000000000011','UASCChild','Unaccompanied or Separated Children','Refugee Unaccompanied or Separated Child Table','a0000000-0000-0000-0000-000000000002',25,'FALSE','TABLE',NULL,NULL,NULL,'FALSE','FALSE',0,'FALSE','FALSE','FALSE',730,30)
 ON CONFLICT ("register_id") DO UPDATE SET
     "register_mnemonic" = EXCLUDED."register_mnemonic",
     "register_subject" = EXCLUDED."register_subject",
