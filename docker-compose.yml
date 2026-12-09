@@ -592,6 +592,27 @@ services:
       IMAGE_BUCKET_NAME: registrant-photos
     restart: "no"
 
+  # Automatically started by `./scripts/up.sh`; polls REFUGEE_PBMS `/programs`
+  # and syncs active programs into `g2p_attribute_values` (`PROGRAMME`) every 5s.
+  program-sync:
+    build:
+      context: .
+      dockerfile: docker/program-sync/Dockerfile
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PBMS_PROGRAMS_URL: ${PBMS_PROGRAMS_URL:-http://host.docker.internal:8350/programs}
+      SYNC_INTERVAL: ${PBMS_SYNC_INTERVAL:-5}
+      MD_PGHOST: postgres
+      MD_PGPORT: "5432"
+      MD_PGDATABASE: ${REFUGEE_MASTER_DATA_DB:-refugee_master_data_db}
+      MD_PGUSER: ${POSTGRES_USER:-postgres}
+      MD_PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+
 volumes:
   refugee_postgres_data:
   refugee_redis_data:

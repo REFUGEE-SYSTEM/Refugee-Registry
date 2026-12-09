@@ -126,3 +126,10 @@ html body .dialog-table-modal .dialog-table-field input[inputmode="numeric"][pla
     width: 4.4ch !important;
     flex: 0 0 auto !important;
 }
+
+/* Keep multi-select dropdowns (e.g. Preferred Language(s)) 180px wide like single-selects */
+@media (min-width: 640px) {
+    html body .sm\:w-\[280px\].h-\[30px\] {
+        width: 180px !important;
+    }
+}

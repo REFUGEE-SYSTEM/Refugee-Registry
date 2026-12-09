@@ -57,6 +57,10 @@ Requires only **Docker** (with Compose v2) and **git**.
    - `./scripts/reset.sh --yes` — wipe volumes and re-seed from scratch
    - `./scripts/status.sh` / `./scripts/logs.sh [service]` — inspect status and logs
    - **Local demo only** users: `staff` (registrar), `alex.carter` (approver), `nina.patel` (registrar).
+5. **PBMS Programme Sync (`program-sync`)**:
+   - Starts automatically with `./scripts/up.sh` (no manual config or script needed).
+   - Polls `REFUGEE_PBMS` (`http://host.docker.internal:8350/programs` by default) every 5 seconds and syncs active programs into the Registry `PROGRAMME` dropdown (`g2p_attribute_values`).
+   - After pulling updates in both repos, run `./scripts/up.sh` in `REFUGEE_PBMS` and `Refugee-Registry` to rebuild and start.
 
 ---
 
