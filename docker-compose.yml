@@ -592,6 +592,8 @@ services:
       IMAGE_BUCKET_NAME: registrant-photos
     restart: "no"
 
+  # Automatically started by `./scripts/up.sh`; polls REFUGEE_PBMS `/programs`
+  # and syncs active programs into `g2p_attribute_values` (`PROGRAMME`) every 5s.
   program-sync:
     build:
       context: .
