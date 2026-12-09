@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import date
 
 from openg2p_registry_core.services import G2PRegisterDomainService
@@ -97,6 +98,8 @@ HOUSEHOLD_RELATIONSHIP_CODES = {
     "NON_RELATIVE",
 }
 
+UGANDA_MOBILE_RE = re.compile(r"^(?:\+256\s?|0)7\d{2}(?:\s?\d{3}){2}$")
+
 
 def validate_and_normalize_household(record: dict) -> None:
     """Validate household fields and clear stale values when has_household is false/unset."""
@@ -139,6 +142,15 @@ def validate_and_normalize_household(record: dict) -> None:
                     f"relationship_to_head must be one of {sorted(HOUSEHOLD_RELATIONSHIP_CODES)}"
                 )
             record["relationship_to_head"] = norm_rel
+
+    phone = record.get("household_phone")
+    if phone is not None and str(phone).strip() != "":
+        cleaned_phone = str(phone).strip()
+        if not UGANDA_MOBILE_RE.match(cleaned_phone):
+            validation_error(
+                "household_phone must be a valid Uganda mobile number (e.g. +256 701 234 567 or 0701 234 567)"
+            )
+        record["household_phone"] = cleaned_phone
 
 
 def age_in_years(birth_date: date | None, today: date | None = None) -> int | None:
