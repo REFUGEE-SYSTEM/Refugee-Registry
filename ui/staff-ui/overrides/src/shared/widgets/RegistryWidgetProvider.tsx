@@ -1,7 +1,9 @@
 'use client';
 
-import { useMemo, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  DateInputWidget,
   SelectWidget,
   WidgetProvider,
   WIDGET_TYPES,
@@ -195,6 +197,61 @@ function CustomSelectWidget({ config }: { config: CustomSelectConfig }) {
   return <SelectWidget config={config} />;
 }
 
+function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [segmentError, setSegmentError] = useState<string | null>(null);
+  const [errorSlot, setErrorSlot] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const slot = containerRef.current?.querySelector<HTMLElement>('.flex-1.min-w-0') ?? null;
+    setErrorSlot(slot);
+  }, []);
+
+  const checkSegments = () => {
+    const root = containerRef.current;
+    if (!root) return;
+    if (!errorSlot) {
+      const slot = root.querySelector<HTMLElement>('.flex-1.min-w-0');
+      if (slot) setErrorSlot(slot);
+    }
+    const ddEl = root.querySelector<HTMLInputElement>('input[placeholder="DD"]');
+    const mmEl = root.querySelector<HTMLInputElement>('input[placeholder="MM"]');
+    const ddVal = ddEl?.value?.trim() || '';
+    const mmVal = mmEl?.value?.trim() || '';
+
+    if (ddVal.length > 0) {
+      const dd = Number(ddVal);
+      if (dd > 31 || (ddVal.length === 2 && dd < 1)) {
+        setSegmentError('Day must be between 1 and 31');
+        return;
+      }
+    }
+    if (mmVal.length > 0) {
+      const mm = Number(mmVal);
+      if (mm > 12 || (mmVal.length === 2 && mm < 1)) {
+        setSegmentError('Month must be between 1 and 12');
+        return;
+      }
+    }
+    setSegmentError(null);
+  };
+
+  const errorNode = segmentError ? (
+    <p className="owt-field-error text-sm mt-1">{segmentError}</p>
+  ) : null;
+
+  return (
+    <div
+      ref={containerRef}
+      onInput={() => setTimeout(checkSegments, 0)}
+      onBlur={() => setTimeout(checkSegments, 0)}
+    >
+      <DateInputWidget config={config} />
+      {errorNode && (errorSlot ? createPortal(errorNode, errorSlot) : errorNode)}
+    </div>
+  );
+}
+
 const mutableWidgetTypes = WIDGET_TYPES as unknown as string[];
 if (!mutableWidgetTypes.includes('age')) {
   mutableWidgetTypes.push('age');
@@ -206,6 +263,10 @@ widgetRegistry.register({
 widgetRegistry.register({
   widget: 'select',
   component: CustomSelectWidget as never,
+});
+widgetRegistry.register({
+  widget: 'date',
+  component: ValidatedDateWidget as never,
 });
 
 type RegistryWidgetProviderProps = ComponentProps<typeof WidgetProvider>;

@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import Image from 'next/image';
 import { useTranslations } from 'next-intl';
 import { TriangleAlert } from 'lucide-react';
@@ -19,9 +19,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<any | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [errorCode, setErrorCode] = useState<string | null>(null);
+    const isLoggingOutRef = useRef(false);
     const t = useTranslations();
 
     const logout = useCallback(() => {
+        isLoggingOutRef.current = true;
         setIsLoggedIn(false);
         setUser(null);
         window.location.replace('/api/logout');
@@ -62,7 +64,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                         message.includes("inactive token") ||
                         message.includes("session has ended") ||
                         message.includes("refresh failed") ||
-                        code === 'G2P-AUT-LOGIN-REQUIRED'
+                        message.includes("not authenticated") ||
+                        message.includes("unauthorized") ||
+                        code === 'G2P-AUT-LOGIN-REQUIRED' ||
+                        !code
                     ) {
                         handleUnauthorized();
                         return;
@@ -98,10 +103,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
         }
 
-        initAuth();
+        const navEntries = typeof performance !== 'undefined'
+            ? (performance.getEntriesByType('navigation') as PerformanceNavigationTiming[])
+            : [];
+        if (navEntries[0]?.type === 'back_forward') {
+            initAuth();
+        } else {
+            initAuth();
+        }
 
         const onPageShow = (event: PageTransitionEvent) => {
-            if (event.persisted) {
+            const entries = typeof performance !== 'undefined'
+                ? (performance.getEntriesByType('navigation') as PerformanceNavigationTiming[])
+                : [];
+            if (event.persisted || entries[0]?.type === 'back_forward') {
                 window.location.reload();
             }
         };
@@ -219,7 +234,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     if (!isLoggedIn) {
-        if (!errorCode) {
+        if (!errorCode && !isLoggingOutRef.current) {
             handleUnauthorized();
         }
         return null;
