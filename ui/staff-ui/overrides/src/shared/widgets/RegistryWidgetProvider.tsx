@@ -2,10 +2,12 @@
 
 import { useMemo, type ComponentProps } from 'react';
 import {
+  SelectWidget,
   WidgetProvider,
   WIDGET_TYPES,
   getValueByPath,
   owtFieldInputClass,
+  useBaseWidget,
   useWidgetContext,
   widgetRegistry,
   type BaseWidgetConfig,
@@ -19,6 +21,13 @@ import { brandingToWidgetTheme } from './brandingToWidgetTheme';
 type AgeWidgetConfig = BaseWidgetConfig & {
   'widget-age-source'?: { id?: string; path?: string };
 };
+
+type CustomSelectConfig = BaseWidgetConfig & {
+  'widget-placeholder'?: string;
+  'widget-data-tooltip'?: string;
+};
+
+const PROGRAMME_RECORDS_PATH = 'a0000000-0000-0000-0000-000000000010.records';
 
 function computeAgeFromDob(raw: unknown): string {
   if (!raw) return '';
@@ -93,6 +102,99 @@ function AgeWidget({ config }: { config: AgeWidgetConfig }) {
   );
 }
 
+function FilteredProgrammeSelectWidget({ config }: { config: CustomSelectConfig }) {
+  const {
+    value,
+    error,
+    touched,
+    isEnabled,
+    isRequired,
+    onChange,
+    onBlur,
+    dataSourceOptions,
+    loading,
+    config: widgetConfig,
+  } = useBaseWidget({ config });
+  const { t } = useWidgetContext();
+  const values = useSelector((state: { widget: { values: Record<string, unknown> } }) => state.widget.values);
+
+  const excludedProgrammes = useMemo(() => {
+    const rawRows =
+      (getValueByPath(values, PROGRAMME_RECORDS_PATH) as Array<Record<string, unknown>> | undefined) ??
+      (values['programme_enrolment_table'] as Array<Record<string, unknown>> | undefined) ??
+      [];
+    if (!Array.isArray(rawRows)) return new Set<string>();
+    const current = value === null || value === undefined ? '' : String(value);
+    const set = new Set<string>();
+    for (const row of rawRows) {
+      if (!row || row.edit_action === 'DELETE') continue;
+      const prog = row.programme;
+      if (prog !== null && prog !== undefined && String(prog) !== '' && String(prog) !== current) {
+        set.add(String(prog));
+      }
+    }
+    return set;
+  }, [values, value]);
+
+  if (widgetConfig['widget-readonly']) {
+    return <SelectWidget config={config} />;
+  }
+
+  const options = dataSourceOptions.filter((opt) => !excludedProgrammes.has(String(opt.value)));
+  const rawLabel = widgetConfig['widget-label'] || 'programme_enrolled';
+  const label = t && t(rawLabel) ? t(rawLabel) : rawLabel;
+
+  return (
+    <div className="mb-[10px]">
+      <div className="flex flex-col sm:flex-row sm:items-start">
+        <label className="text-base font-medium owt-field-label md:min-w-[120px] sm:pr-4 sm:pt-1 mb-1 sm:mb-0">
+          {label}
+          {isRequired && <span className="text-red-500 ml-1">*</span>}
+        </label>
+        <div className="flex-1 min-w-0">
+          <select
+            value={value === undefined || value === null ? '' : String(value)}
+            onChange={(e) => {
+              const rawValue = e.target.value;
+              if (rawValue === '') {
+                onChange(null);
+                return;
+              }
+              const selectedOption = options.find((opt) => String(opt.value) === rawValue);
+              onChange(selectedOption ? selectedOption.value : rawValue);
+            }}
+            onBlur={onBlur}
+            disabled={!isEnabled || loading || widgetConfig['widget-readonly']}
+            className={owtFieldInputClass({
+              error: (touched && error.length > 0) || Boolean(widgetConfig['widget-required'] && (!value || value === '')),
+              disabled: !isEnabled || loading || widgetConfig['widget-readonly'],
+              className: 'w-full sm:w-[180px] max-w-full h-[30px] px-3 owt-shadow-sm',
+            })}
+            style={{ borderRadius: '10px' }}
+          >
+            <option value="">{t?.('common.select') || 'Select'}</option>
+            {options.map((opt) => (
+              <option key={String(opt.value)} value={String(opt.value)}>
+                {t && t(String(opt.label)) ? t(String(opt.label)) : String(opt.label)}
+              </option>
+            ))}
+          </select>
+          {loading && <p className="text-sm owt-text-muted mt-1">{t?.('common.loadingOptions')}</p>}
+          {touched && error.length > 0 && <p className="owt-field-error text-sm mt-1">{error[0]}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CustomSelectWidget({ config }: { config: CustomSelectConfig }) {
+  const widgetId = config['widget-id'] || '';
+  if (widgetId.startsWith('programme_enrolment_table-dlg-') && widgetId.endsWith('-programme')) {
+    return <FilteredProgrammeSelectWidget config={config} />;
+  }
+  return <SelectWidget config={config} />;
+}
+
 const mutableWidgetTypes = WIDGET_TYPES as unknown as string[];
 if (!mutableWidgetTypes.includes('age')) {
   mutableWidgetTypes.push('age');
@@ -100,6 +202,10 @@ if (!mutableWidgetTypes.includes('age')) {
 widgetRegistry.register({
   widget: 'age' as never,
   component: AgeWidget as never,
+});
+widgetRegistry.register({
+  widget: 'select',
+  component: CustomSelectWidget as never,
 });
 
 type RegistryWidgetProviderProps = ComponentProps<typeof WidgetProvider>;
