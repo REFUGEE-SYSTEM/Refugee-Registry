@@ -4,18 +4,21 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react
 import { createPortal } from 'react-dom';
 import {
   DateInputWidget,
+  NumberInputWidget,
   SelectWidget,
   WidgetProvider,
   WIDGET_TYPES,
   getValueByPath,
   owtFieldInputClass,
+  setValue,
+  setValues,
   useBaseWidget,
   useWidgetContext,
   widgetRegistry,
   type BaseWidgetConfig,
 } from '@openg2p/registry-widgets';
 import { useTranslations } from 'next-intl';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { useRuntimeConfig } from '@/context/RuntimeConfigContext';
 import { dataSourceRequestHandler } from '@/shared/services';
 import { brandingToWidgetTheme } from './brandingToWidgetTheme';
@@ -29,20 +32,24 @@ type CustomSelectConfig = BaseWidgetConfig & {
   'widget-data-tooltip'?: string;
 };
 
+const REFUGEE_REG_ID = 'a0000000-0000-0000-0000-000000000002';
 const PROGRAMME_RECORDS_PATH = 'a0000000-0000-0000-0000-000000000010.records';
+const MAX_BIRTH_AGE_YEARS = 120;
 
-function computeAgeFromDob(raw: unknown): string {
-  if (!raw) return '';
-  const m = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return '';
-  const y = Number(m[1]);
-  const mo = Number(m[2]);
-  const d = Number(m[3]);
+function computeCalendarAge(y: number, mo: number, d: number): number {
   const now = new Date();
   let age = now.getFullYear() - y;
   if (now.getMonth() + 1 < mo || (now.getMonth() + 1 === mo && now.getDate() < d)) {
     age--;
   }
+  return age;
+}
+
+function computeAgeFromDob(raw: unknown): string {
+  if (!raw) return '';
+  const m = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '';
+  const age = computeCalendarAge(Number(m[1]), Number(m[2]), Number(m[3]));
   return age < 0 ? '' : String(age);
 }
 
@@ -190,10 +197,27 @@ function FilteredProgrammeSelectWidget({ config }: { config: CustomSelectConfig 
 }
 
 function CustomSelectWidget({ config }: { config: CustomSelectConfig }) {
+  const dispatch = useDispatch();
   const widgetId = config['widget-id'] || '';
+  const dataPath = config['widget-data-path'];
+
   if (widgetId.startsWith('programme_enrolment_table-dlg-') && widgetId.endsWith('-programme')) {
     return <FilteredProgrammeSelectWidget config={config} />;
   }
+
+  if (widgetId === 'legal_status' || (typeof dataPath === 'string' && dataPath.endsWith('.legal_status'))) {
+    return (
+      <div
+        onChange={() => {
+          dispatch(setValue({ widgetId: 'rsd_application_date', value: null }));
+          dispatch(setValues({ [REFUGEE_REG_ID]: { rsd_application_date: null } }));
+        }}
+      >
+        <SelectWidget config={config} />
+      </div>
+    );
+  }
+
   return <SelectWidget config={config} />;
 }
 
@@ -201,6 +225,16 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [segmentError, setSegmentError] = useState<string | null>(null);
   const [errorSlot, setErrorSlot] = useState<HTMLElement | null>(null);
+  const values = useSelector((state: { widget: { values: Record<string, unknown> } }) => state.widget.values);
+
+  const rawDataPath = config['widget-data-path'];
+  const isBirthDate =
+    config['widget-id'] === 'birth_date' ||
+    (typeof rawDataPath === 'string' && rawDataPath.endsWith('.birth_date'));
+
+  const rawBirthDate = isBirthDate
+    ? values['birth_date'] ?? getValueByPath(values, `${REFUGEE_REG_ID}.birth_date`)
+    : undefined;
 
   useEffect(() => {
     const slot = containerRef.current?.querySelector<HTMLElement>('.flex-1.min-w-0') ?? null;
@@ -216,8 +250,10 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
     }
     const ddEl = root.querySelector<HTMLInputElement>('input[placeholder="DD"]');
     const mmEl = root.querySelector<HTMLInputElement>('input[placeholder="MM"]');
+    const yyyyEl = root.querySelector<HTMLInputElement>('input[placeholder="YYYY"]');
     const ddVal = ddEl?.value?.trim() || '';
     const mmVal = mmEl?.value?.trim() || '';
+    const yyyyVal = yyyyEl?.value?.trim() || '';
 
     if (ddVal.length > 0) {
       const dd = Number(ddVal);
@@ -233,8 +269,29 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
         return;
       }
     }
+    if (isBirthDate && yyyyVal.length === 4 && /^\d{4}$/.test(yyyyVal)) {
+      const y = Number(yyyyVal);
+      const mo = mmVal.length > 0 ? Number(mmVal) : 1;
+      const d = ddVal.length > 0 ? Number(ddVal) : 1;
+      if (computeCalendarAge(y, mo, d) > MAX_BIRTH_AGE_YEARS) {
+        setSegmentError(`Age cannot exceed ${MAX_BIRTH_AGE_YEARS} years. Please provide a valid Date of Birth.`);
+        return;
+      }
+    }
+    if (isBirthDate && rawBirthDate) {
+      const m = String(rawBirthDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (m && computeCalendarAge(Number(m[1]), Number(m[2]), Number(m[3])) > MAX_BIRTH_AGE_YEARS) {
+        setSegmentError(`Age cannot exceed ${MAX_BIRTH_AGE_YEARS} years. Please provide a valid Date of Birth.`);
+        return;
+      }
+    }
     setSegmentError(null);
   };
+
+  useEffect(() => {
+    if (!isBirthDate) return;
+    checkSegments();
+  }, [rawBirthDate, isBirthDate]);
 
   const errorNode = segmentError ? (
     <p className="owt-field-error text-sm mt-1">{segmentError}</p>
@@ -247,6 +304,59 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
       onBlur={() => setTimeout(checkSegments, 0)}
     >
       <DateInputWidget config={config} />
+      {errorNode && (errorSlot ? createPortal(errorNode, errorSlot) : errorNode)}
+    </div>
+  );
+}
+
+function ValidatedNumberWidget({ config }: { config: BaseWidgetConfig }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [inputError, setInputError] = useState<string | null>(null);
+  const [errorSlot, setErrorSlot] = useState<HTMLElement | null>(null);
+  const isInteger = config['widget-data-format']?.numericType === 'integer';
+  const minVal = config['widget-data-validation']?.min;
+
+  useEffect(() => {
+    const slot = containerRef.current?.querySelector<HTMLElement>('.flex-1.min-w-0') ?? null;
+    setErrorSlot(slot);
+  }, []);
+
+  const checkNumericInput = (isBlur: boolean) => {
+    const root = containerRef.current;
+    if (!root) return;
+    if (!errorSlot) {
+      const slot = root.querySelector<HTMLElement>('.flex-1.min-w-0');
+      if (slot) setErrorSlot(slot);
+    }
+    const input = root.querySelector<HTMLInputElement>('input');
+    const raw = input?.value?.trim() || '';
+    if (!raw) {
+      if (isBlur) setInputError(null);
+      return;
+    }
+    const pattern = isInteger ? /^\d+$/ : /^-?\d+(\.\d+)?$/;
+    if (!pattern.test(raw)) {
+      setInputError('Only numeric values are allowed');
+      return;
+    }
+    if (minVal !== undefined && Number(raw) < Number(minVal)) {
+      setInputError(`Value must be at least ${minVal}`);
+      return;
+    }
+    setInputError(null);
+  };
+
+  const errorNode = inputError ? (
+    <p className="owt-field-error text-sm mt-1">{inputError}</p>
+  ) : null;
+
+  return (
+    <div
+      ref={containerRef}
+      onInput={() => setTimeout(() => checkNumericInput(false), 0)}
+      onBlur={() => setTimeout(() => checkNumericInput(true), 0)}
+    >
+      <NumberInputWidget config={config} />
       {errorNode && (errorSlot ? createPortal(errorNode, errorSlot) : errorNode)}
     </div>
   );
@@ -268,6 +378,10 @@ widgetRegistry.register({
   widget: 'date',
   component: ValidatedDateWidget as never,
 });
+widgetRegistry.register({
+  widget: 'number',
+  component: ValidatedNumberWidget as never,
+});
 
 type RegistryWidgetProviderProps = ComponentProps<typeof WidgetProvider>;
 
@@ -283,6 +397,29 @@ export function RegistryWidgetProvider({
     () => brandingToWidgetTheme(config.branding),
     [config.branding],
   );
+
+  useEffect(() => {
+    const handleDatePickerAutoCommit = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      const dayOrClearBtn = target.closest<HTMLButtonElement>(
+        'button.owt-date-day:not(:disabled), button.owt-date-action.mr-auto',
+      );
+      if (!dayOrClearBtn) return;
+      const popup = dayOrClearBtn.closest<HTMLElement>('.owt-shadow-lg');
+      if (!popup) return;
+      setTimeout(() => {
+        if (!popup.isConnected) return;
+        const actions = popup.querySelectorAll<HTMLButtonElement>('button.owt-date-action');
+        const okBtn = actions[actions.length - 1];
+        if (okBtn && okBtn !== dayOrClearBtn) {
+          okBtn.click();
+        }
+      }, 30);
+    };
+    document.addEventListener('click', handleDatePickerAutoCommit, true);
+    return () => document.removeEventListener('click', handleDatePickerAutoCommit, true);
+  }, []);
 
   return (
     <WidgetProvider

@@ -23,6 +23,23 @@ export type SectionStatus = 'Saved' | null;
 const REFUGEE_REG_ID = 'a0000000-0000-0000-0000-000000000002';
 const UASC_REG_ID = 'a0000000-0000-0000-0000-000000000011';
 const UASC_SECTION_ID = 'refugee_protection_uasc';
+const PERSONAL_INFO_SECTION_ID = 'refugee_personal_info';
+const MAX_BIRTH_AGE_YEARS = 120;
+
+function isBirthDateOverAgeLimit(rawDob: unknown): boolean {
+  if (!rawDob) return false;
+  const m = String(rawDob).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const now = new Date();
+  let age = now.getFullYear() - y;
+  if (now.getMonth() + 1 < mo || (now.getMonth() + 1 === mo && now.getDate() < d)) {
+    age--;
+  }
+  return age > MAX_BIRTH_AGE_YEARS;
+}
 
 function readField(
   values: Record<string, unknown>,
@@ -188,6 +205,13 @@ export default function MultiSectionAccordionForms({
         );
         return false;
       }
+      for (const row of activeRows) {
+        const count = Number(row.child_count);
+        if (!Number.isInteger(count) || count < 1) {
+          toast.error('Child Count must be a positive whole number.');
+          return false;
+        }
+      }
       const totalUasc = activeRows.reduce((sum, row) => sum + Number(row.child_count || 0), 0);
       if (uascAllowed && totalUasc > childrenUnder18) {
         toast.error(
@@ -200,8 +224,24 @@ export default function MultiSectionAccordionForms({
     [uascAllowed, childrenUnder18, widgetValues, schemaData],
   );
 
+  const validateBirthAge = useCallback(
+    (sectionChanges?: SectionChanges) => {
+      const fromChanges = (sectionChanges as { birth_date?: unknown } | undefined)?.birth_date;
+      const rawDob = fromChanges !== undefined ? fromChanges : readField(widgetValues, schemaData, 'birth_date');
+      if (isBirthDateOverAgeLimit(rawDob)) {
+        toast.error(`Age cannot exceed ${MAX_BIRTH_AGE_YEARS} years. Please provide a valid Date of Birth.`);
+        return false;
+      }
+      return true;
+    },
+    [widgetValues, schemaData],
+  );
+
   const handleSectionSave = useCallback(
     async (sectionChanges: SectionChanges) => {
+      if (sectionChanges.section_id === PERSONAL_INFO_SECTION_ID && !validateBirthAge(sectionChanges)) {
+        throw new Error('Birth date age limit exceeded');
+      }
       if (sectionChanges.section_id === UASC_SECTION_ID && !validateUascCounts(sectionChanges)) {
         throw new Error('UASC count validation failed');
       }
@@ -217,7 +257,7 @@ export default function MultiSectionAccordionForms({
         throw new Error('Section save failed');
       }
     },
-    [sections, onAction, savedSections, validateUascCounts],
+    [sections, onAction, savedSections, validateBirthAge, validateUascCounts],
   );
 
   const handleSubmit = async () => {
@@ -227,6 +267,9 @@ export default function MultiSectionAccordionForms({
 
     if (formHandle.hasUnsavedChanges()) {
       toast.warn(t('save_modified_sections_before_submit'));
+      return;
+    }
+    if (!validateBirthAge()) {
       return;
     }
     if (!validateUascCounts()) {
