@@ -112,7 +112,21 @@ function AgeWidget({ config }: { config: AgeWidgetConfig }) {
   );
 }
 
+function clearDialogSiblings(
+  dispatch: ReturnType<typeof useDispatch>,
+  widgetId: string,
+  columns: string[],
+) {
+  const dashIdx = widgetId.lastIndexOf('-');
+  if (dashIdx < 0) return;
+  const prefix = widgetId.slice(0, dashIdx + 1);
+  for (const col of columns) {
+    dispatch(setValue({ widgetId: `${prefix}${col}`, value: null }));
+  }
+}
+
 function FilteredProgrammeSelectWidget({ config }: { config: CustomSelectConfig }) {
+  const dispatch = useDispatch();
   const {
     value,
     error,
@@ -168,10 +182,14 @@ function FilteredProgrammeSelectWidget({ config }: { config: CustomSelectConfig 
               const rawValue = e.target.value;
               if (rawValue === '') {
                 onChange(null);
-                return;
+              } else {
+                const selectedOption = options.find((opt) => String(opt.value) === rawValue);
+                onChange(selectedOption ? selectedOption.value : rawValue);
               }
-              const selectedOption = options.find((opt) => String(opt.value) === rawValue);
-              onChange(selectedOption ? selectedOption.value : rawValue);
+              const wid = widgetConfig['widget-id'] || '';
+              if (wid) {
+                clearDialogSiblings(dispatch, wid, ['enrolment_date', 'exit_date', 'exit_reason']);
+              }
             }}
             onBlur={onBlur}
             disabled={!isEnabled || loading || widgetConfig['widget-readonly']}
@@ -212,6 +230,42 @@ function CustomSelectWidget({ config }: { config: CustomSelectConfig }) {
         onChange={() => {
           dispatch(setValue({ widgetId: 'rsd_application_date', value: null }));
           dispatch(setValues({ [REFUGEE_REG_ID]: { rsd_application_date: null } }));
+        }}
+      >
+        <SelectWidget config={config} />
+      </div>
+    );
+  }
+
+  if (widgetId.startsWith('identity_document_table-dlg-') && widgetId.endsWith('-document_type')) {
+    return (
+      <div
+        onChange={() => {
+          clearDialogSiblings(dispatch, widgetId, ['document_number', 'issue_date', 'expiry_date']);
+        }}
+      >
+        <SelectWidget config={config} />
+      </div>
+    );
+  }
+
+  if (widgetId.startsWith('specific_needs_table-dlg-') && widgetId.endsWith('-need_category')) {
+    return (
+      <div
+        onChange={() => {
+          clearDialogSiblings(dispatch, widgetId, ['date_identified', 'notes']);
+        }}
+      >
+        <SelectWidget config={config} />
+      </div>
+    );
+  }
+
+  if (widgetId.startsWith('uasc_child_table-dlg-') && widgetId.endsWith('-unaccompanied_separated_status')) {
+    return (
+      <div
+        onChange={() => {
+          clearDialogSiblings(dispatch, widgetId, ['child_count']);
         }}
       >
         <SelectWidget config={config} />
