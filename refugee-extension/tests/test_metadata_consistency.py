@@ -246,7 +246,7 @@ class MetadataConsistencyTests(unittest.TestCase):
         self.assertEqual(consent_doc_widgets[0]["widget-label"], "consent_document")
         self.assertEqual(
             consent_doc_widgets[0]["widget-data-options"],
-            {"accept": ".pdf,image/jpeg,image/png"},
+            {"accept": ".doc,.docx,.docm,.dot,.dotx,.pdf,.odt,.rtf,.txt,.pages,.wps"},
         )
 
     def test_every_metadata_insert_has_on_conflict(self):

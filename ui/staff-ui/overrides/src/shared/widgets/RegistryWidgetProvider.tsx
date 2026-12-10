@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react
 import { createPortal } from 'react-dom';
 import {
   DateInputWidget,
+  FileInputWidget,
   NumberInputWidget,
   SelectWidget,
   WidgetProvider,
@@ -362,6 +363,63 @@ function ValidatedNumberWidget({ config }: { config: BaseWidgetConfig }) {
   );
 }
 
+function ValidatedFileWidget({ config }: { config: BaseWidgetConfig }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [errorSlot, setErrorSlot] = useState<HTMLElement | null>(null);
+  const acceptRaw = config['widget-data-options']?.accept;
+
+  useEffect(() => {
+    const slot = containerRef.current?.querySelector<HTMLElement>('.flex-1.min-w-0') ?? null;
+    setErrorSlot(slot);
+  }, []);
+
+  const allowedExtensions = useMemo(() => {
+    if (!acceptRaw || typeof acceptRaw !== 'string') return [];
+    return acceptRaw
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => s.startsWith('.'));
+  }, [acceptRaw]);
+
+  const handleCaptureChange = (e: React.ChangeEvent<HTMLDivElement>) => {
+    const target = e.target as unknown as HTMLInputElement;
+    if (!target || target.type !== 'file') return;
+    const file = target.files?.[0];
+    if (!file) {
+      setFileError(null);
+      return;
+    }
+    if (allowedExtensions.length > 0) {
+      const dotIdx = file.name.lastIndexOf('.');
+      const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : '';
+      if (!ext || !allowedExtensions.includes(ext)) {
+        e.stopPropagation();
+        e.preventDefault();
+        target.value = '';
+        if (!errorSlot) {
+          const slot = containerRef.current?.querySelector<HTMLElement>('.flex-1.min-w-0') ?? null;
+          if (slot) setErrorSlot(slot);
+        }
+        setFileError(`Invalid file format. Allowed formats: ${allowedExtensions.join(', ')}`);
+        return;
+      }
+    }
+    setFileError(null);
+  };
+
+  const errorNode = fileError ? (
+    <p className="owt-field-error text-sm mt-1">{fileError}</p>
+  ) : null;
+
+  return (
+    <div ref={containerRef} onChangeCapture={handleCaptureChange}>
+      <FileInputWidget config={config} />
+      {errorNode && (errorSlot ? createPortal(errorNode, errorSlot) : errorNode)}
+    </div>
+  );
+}
+
 const mutableWidgetTypes = WIDGET_TYPES as unknown as string[];
 if (!mutableWidgetTypes.includes('age')) {
   mutableWidgetTypes.push('age');
@@ -381,6 +439,10 @@ widgetRegistry.register({
 widgetRegistry.register({
   widget: 'number',
   component: ValidatedNumberWidget as never,
+});
+widgetRegistry.register({
+  widget: 'file',
+  component: ValidatedFileWidget as never,
 });
 
 type RegistryWidgetProviderProps = ComponentProps<typeof WidgetProvider>;
