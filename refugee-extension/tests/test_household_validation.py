@@ -111,7 +111,7 @@ class TestHouseholdValidation(unittest.TestCase):
             "number_of_children_under_18": 2,
             "is_head_of_household": True,
             "relationship_to_head": "SPOUSE",
-            "household_phone": "+256771000001",
+            "household_phone": "+251911000001",
             "household_address": "Zone A, Nakivale",
         }
         validate_and_normalize_household(rec)
@@ -139,7 +139,7 @@ class TestHouseholdValidation(unittest.TestCase):
             "number_of_children_under_18": 1,
             "is_head_of_household": False,
             "relationship_to_head": "CHILD",
-            "household_phone": "+256771000002",
+            "household_phone": "+251911000002",
             "household_address": "Block 2",
         }
         validate_and_normalize_household(rec)

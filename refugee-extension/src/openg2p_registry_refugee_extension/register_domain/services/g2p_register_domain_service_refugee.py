@@ -98,7 +98,7 @@ HOUSEHOLD_RELATIONSHIP_CODES = {
     "NON_RELATIVE",
 }
 
-UGANDA_MOBILE_RE = re.compile(r"^(?:\+256\s?|0)7\d{2}(?:\s?\d{3}){2}$")
+MOBILE_PHONE_RE = re.compile(r"^(?:\+251|0)?[79]\d{8}$")
 
 
 def validate_and_normalize_household(record: dict) -> None:
@@ -146,9 +146,9 @@ def validate_and_normalize_household(record: dict) -> None:
     phone = record.get("household_phone")
     if phone is not None and str(phone).strip() != "":
         cleaned_phone = str(phone).strip()
-        if not UGANDA_MOBILE_RE.match(cleaned_phone):
+        if not MOBILE_PHONE_RE.match(cleaned_phone):
             validation_error(
-                "household_phone must be a valid Uganda mobile number (e.g. +256 701 234 567 or 0701 234 567)"
+                "household_phone must be a valid mobile number (e.g. +251912345678, 0912345678, or 912345678)"
             )
         record["household_phone"] = cleaned_phone
 
