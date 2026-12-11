@@ -19,20 +19,24 @@ from .register_domain.models import (
     G2PIntakeFormProgrammeEnrolment,
     G2PIntakeFormRefugee,
     G2PIntakeFormSpecificNeeds,
+    G2PIntakeFormUASCChild,
     G2PRegisterHistoryIdentityDocument,
     G2PRegisterHistoryProgrammeEnrolment,
     G2PRegisterHistoryRefugee,
     G2PRegisterHistorySpecificNeeds,
+    G2PRegisterHistoryUASCChild,
     G2PRegisterIdentityDocument,
     G2PRegisterProgrammeEnrolment,
     G2PRegisterRefugee,
     G2PRegisterSpecificNeeds,
+    G2PRegisterUASCChild,
 )
 from .register_domain.services import (
     G2PRegisterDomainServiceIdentityDocument,
     G2PRegisterDomainServiceProgrammeEnrolment,
     G2PRegisterDomainServiceRefugee,
     G2PRegisterDomainServiceSpecificNeeds,
+    G2PRegisterDomainServiceUASCChild,
 )
 
 _logger = logging.getLogger(_config.logging_default_logger_name)
@@ -223,6 +227,7 @@ class Initializer(BaseInitializer):
         G2PRegisterDomainServiceIdentityDocument()
         G2PRegisterDomainServiceSpecificNeeds()
         G2PRegisterDomainServiceProgrammeEnrolment()
+        G2PRegisterDomainServiceUASCChild()
 
     def migrate_database(self, args):
         async def migrate():
@@ -241,6 +246,9 @@ class Initializer(BaseInitializer):
                 G2PRegisterProgrammeEnrolment,
                 G2PRegisterHistoryProgrammeEnrolment,
                 G2PIntakeFormProgrammeEnrolment,
+                G2PRegisterUASCChild,
+                G2PRegisterHistoryUASCChild,
+                G2PIntakeFormUASCChild,
             ):
                 await model.create_migrate()
                 await add_missing_columns(model)
