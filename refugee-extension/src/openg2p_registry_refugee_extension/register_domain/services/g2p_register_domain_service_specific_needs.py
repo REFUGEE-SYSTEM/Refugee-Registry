@@ -29,6 +29,12 @@ class G2PRegisterDomainServiceSpecificNeeds(G2PRegisterDomainService):
         for record in records:
             validate_enum_values(record, _enum_fields())
             date_identified = parse_date(record.get("date_identified"))
+            if date_identified is not None and (
+                date_identified.year < 1906 or date_identified.year > today.year
+            ):
+                validation_error(
+                    f"date_identified year must be between 1906 and {today.year}"
+                )
             if date_identified is not None and date_identified > today:
                 validation_error("date_identified must not be in the future")
 

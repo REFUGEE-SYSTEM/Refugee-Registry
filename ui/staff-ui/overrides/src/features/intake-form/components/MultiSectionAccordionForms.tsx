@@ -17,28 +17,36 @@ import { useIntakeDeduplication } from '../hooks/useIntakeDeduplication';
 import DeduplicationCardForIntake from './DeduplicationCardForIntake';
 import IntakeFormSections from './IntakeFormSections';
 import IntakeFormDeduplicationTabs from './IntakeFormDeduplicationTabs';
+import {
+  MAX_BIRTH_AGE_YEARS,
+  MAX_EXPIRY_YEAR,
+  MIN_VALID_YEAR,
+  computeCompletedYears,
+  parseYmd,
+  todayYmd,
+  validateArrivalAgainstDob,
+} from '../../../shared/utils/refugeeDateValidation';
 
 export type SectionStatus = 'Saved' | null;
 
 const REFUGEE_REG_ID = 'a0000000-0000-0000-0000-000000000002';
+const ID_DOC_REG_ID = 'a0000000-0000-0000-0000-000000000003';
+const SPECIFIC_NEEDS_REG_ID = 'a0000000-0000-0000-0000-000000000005';
+const PROGRAMME_REG_ID = 'a0000000-0000-0000-0000-000000000010';
 const UASC_REG_ID = 'a0000000-0000-0000-0000-000000000011';
 const UASC_SECTION_ID = 'refugee_protection_uasc';
 const PERSONAL_INFO_SECTION_ID = 'refugee_personal_info';
-const MAX_BIRTH_AGE_YEARS = 120;
+const HOUSEHOLD_SECTION_ID = 'refugee_household';
+const IDENTITY_DOCS_SECTION_ID = 'refugee_identity_documents';
+const LEGAL_STATUS_SECTION_ID = 'refugee_legal_status';
+const SPECIFIC_NEEDS_SECTION_ID = 'refugee_specific_needs';
+const TARGETING_SECTION_ID = 'refugee_targeting';
+const CONSENT_SECTION_ID = 'refugee_consent';
 
 function isBirthDateOverAgeLimit(rawDob: unknown): boolean {
-  if (!rawDob) return false;
-  const m = String(rawDob).match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return false;
-  const y = Number(m[1]);
-  const mo = Number(m[2]);
-  const d = Number(m[3]);
-  const now = new Date();
-  let age = now.getFullYear() - y;
-  if (now.getMonth() + 1 < mo || (now.getMonth() + 1 === mo && now.getDate() < d)) {
-    age--;
-  }
-  return age > MAX_BIRTH_AGE_YEARS;
+  const dob = parseYmd(rawDob);
+  if (!dob) return false;
+  return computeCompletedYears(dob, todayYmd()) > MAX_BIRTH_AGE_YEARS;
 }
 
 function readField(
@@ -197,7 +205,7 @@ export default function MultiSectionAccordionForms({
   );
 
   const validateUascCounts = useCallback(
-    (sectionChanges?: SectionChanges) => {
+    (sectionChanges?: SectionChanges, askConfirm = false) => {
       const activeRows = getActiveUascRows(sectionChanges, widgetValues, schemaData);
       if (!uascAllowed && activeRows.length > 0) {
         toast.error(
@@ -205,31 +213,247 @@ export default function MultiSectionAccordionForms({
         );
         return false;
       }
+      let totalUasc = 0;
+      let hasUascPositive = false;
       for (const row of activeRows) {
+        const status = String(row.unaccompanied_separated_status || '').trim().toUpperCase();
+        const hasCount =
+          row.child_count !== null &&
+          row.child_count !== undefined &&
+          String(row.child_count).trim() !== '';
+        if (!status && hasCount) {
+          toast.error(
+            'Please select a value in Unaccompanied or Separated Child before entering Child Count.',
+          );
+          return false;
+        }
+        if (status === 'NO') {
+          continue;
+        }
+        hasUascPositive = true;
         const count = Number(row.child_count);
         if (!Number.isInteger(count) || count < 1) {
           toast.error('Child Count must be a positive whole number.');
           return false;
         }
+        totalUasc += count;
       }
-      const totalUasc = activeRows.reduce((sum, row) => sum + Number(row.child_count || 0), 0);
       if (uascAllowed && totalUasc > childrenUnder18) {
         toast.error(
           `Total Unaccompanied or Separated child count (${totalUasc}) must be less than or equal to Number of Children Under 18 (${childrenUnder18}).`,
         );
         return false;
       }
+      if (askConfirm && hasUascPositive) {
+        const rawDob = readField(widgetValues, schemaData, 'birth_date');
+        const rawArrival = readField(widgetValues, schemaData, 'arrival_date');
+        const arrivalCheck = validateArrivalAgainstDob(rawDob, rawArrival);
+        const adultByAge = arrivalCheck.currentAgeYears !== null && arrivalCheck.currentAgeYears >= 18;
+        const adultAtArrival =
+          arrivalCheck.ageAtArrivalYears !== null && arrivalCheck.ageAtArrivalYears >= 18;
+        if (adultByAge || adultAtArrival) {
+          const ok = window.confirm(
+            'Current age or age at arrival is 18 or above for an Unaccompanied or Separated Child entry. Do you want to continue?',
+          );
+          if (!ok) return false;
+        }
+      }
       return true;
     },
     [uascAllowed, childrenUnder18, widgetValues, schemaData],
   );
 
-  const validateBirthAge = useCallback(
+  const validateIdentityDocuments = useCallback(
     (sectionChanges?: SectionChanges) => {
-      const fromChanges = (sectionChanges as { birth_date?: unknown } | undefined)?.birth_date;
-      const rawDob = fromChanges !== undefined ? fromChanges : readField(widgetValues, schemaData, 'birth_date');
+      const fromChanges = (sectionChanges as { records?: Array<Record<string, unknown>> } | undefined)?.records;
+      const raw =
+        fromChanges ??
+        (getValueByPath(widgetValues, `${ID_DOC_REG_ID}.records`) as Array<Record<string, unknown>> | undefined) ??
+        (widgetValues['identity_document_table'] as Array<Record<string, unknown>> | undefined) ??
+        (schemaData?.[ID_DOC_REG_ID]?.records as Array<Record<string, unknown>> | undefined) ??
+        [];
+      if (!Array.isArray(raw)) return true;
+      const currentYear = todayYmd().year;
+      for (const row of raw) {
+        if (!row || row.edit_action === 'DELETE') continue;
+        const issue = parseYmd(row.issue_date);
+        if (issue && (issue.year < MIN_VALID_YEAR || issue.year > currentYear)) {
+          toast.error(`Issue Date year must be between ${MIN_VALID_YEAR} and ${currentYear}.`);
+          return false;
+        }
+        const expiry = parseYmd(row.expiry_date);
+        if (expiry && (expiry.year < MIN_VALID_YEAR || expiry.year > MAX_EXPIRY_YEAR)) {
+          toast.error(`Expiry year must be between ${MIN_VALID_YEAR} and ${MAX_EXPIRY_YEAR}.`);
+          return false;
+        }
+      }
+      return true;
+    },
+    [widgetValues, schemaData],
+  );
+
+  const validatePersonalInfo = useCallback(
+    (sectionChanges?: SectionChanges, askConfirm = false) => {
+      const changes = sectionChanges as {
+        birth_date?: unknown;
+        arrival_date?: unknown;
+        place_of_birth?: unknown;
+      } | undefined;
+      const rawDob =
+        changes?.birth_date !== undefined
+          ? changes.birth_date
+          : readField(widgetValues, schemaData, 'birth_date');
+      const dob = parseYmd(rawDob);
+      const currentYear = todayYmd().year;
+      if (dob && (dob.year < MIN_VALID_YEAR || dob.year > currentYear)) {
+        toast.error(`Date of Birth year must be between ${MIN_VALID_YEAR} and ${currentYear}.`);
+        return false;
+      }
       if (isBirthDateOverAgeLimit(rawDob)) {
         toast.error(`Age cannot exceed ${MAX_BIRTH_AGE_YEARS} years. Please provide a valid Date of Birth.`);
+        return false;
+      }
+      const rawArrival =
+        changes?.arrival_date !== undefined
+          ? changes.arrival_date
+          : readField(widgetValues, schemaData, 'arrival_date');
+      const arrivalResult = validateArrivalAgainstDob(rawDob, rawArrival);
+      if (arrivalResult.error) {
+        toast.error(arrivalResult.error);
+        return false;
+      }
+      const rawPlace =
+        changes?.place_of_birth !== undefined
+          ? changes.place_of_birth
+          : readField(widgetValues, schemaData, 'place_of_birth');
+      if (rawPlace !== null && rawPlace !== undefined && String(rawPlace).trim() !== '') {
+        const placeStr = String(rawPlace).trim();
+        if (!/[A-Za-z]/.test(placeStr)) {
+          toast.error('Place of Birth must contain letters and cannot be numeric only.');
+          return false;
+        }
+      }
+      if (askConfirm && arrivalResult.warning) {
+        const ok = window.confirm(`${arrivalResult.warning} Do you want to continue?`);
+        if (!ok) return false;
+      }
+      return true;
+    },
+    [widgetValues, schemaData],
+  );
+
+  const validateHouseholdCounts = useCallback(
+    (sectionChanges?: SectionChanges) => {
+      const changes = sectionChanges as Record<string, unknown> | undefined;
+      const readHh = (field: string) =>
+        changes?.[field] !== undefined ? changes[field] : readField(widgetValues, schemaData, field);
+      if (readHh('has_household') !== true) return true;
+      const size = Number(readHh('household_size') ?? 0);
+      if (!Number.isFinite(size) || size <= 0) return true;
+      const males = Number(readHh('number_of_males') || 0);
+      const females = Number(readHh('number_of_females') || 0);
+      const children = Number(readHh('number_of_children_under_18') || 0);
+      if (males + females + children > size) {
+        const total = males + females + children;
+        toast.error(
+          `Total of Males (${males}) + Females (${females}) + Children Under 18 (${children}) = ${total}, which cannot exceed Household Size (${size}).`,
+        );
+        return false;
+      }
+      return true;
+    },
+    [widgetValues, schemaData],
+  );
+
+  const validateOtherSectionDates = useCallback(
+    (sectionId?: string, sectionChanges?: SectionChanges) => {
+      const currentYear = todayYmd().year;
+      const changes = sectionChanges as Record<string, unknown> | undefined;
+      const checkPastDate = (rawVal: unknown, label: string) => {
+        const parsed = parseYmd(rawVal);
+        if (parsed && (parsed.year < MIN_VALID_YEAR || parsed.year > currentYear)) {
+          toast.error(`${label} year must be between ${MIN_VALID_YEAR} and ${currentYear}.`);
+          return false;
+        }
+        return true;
+      };
+
+      if (!sectionId || sectionId === LEGAL_STATUS_SECTION_ID) {
+        const val =
+          changes?.rsd_application_date !== undefined
+            ? changes.rsd_application_date
+            : readField(widgetValues, schemaData, 'rsd_application_date');
+        if (!checkPastDate(val, 'RSD Application Date')) return false;
+      }
+
+      if (!sectionId || sectionId === CONSENT_SECTION_ID) {
+        const val =
+          changes?.informed_consent_date !== undefined
+            ? changes.informed_consent_date
+            : readField(widgetValues, schemaData, 'informed_consent_date');
+        if (!checkPastDate(val, 'Informed Consent Date')) return false;
+      }
+
+      if (!sectionId || sectionId === SPECIFIC_NEEDS_SECTION_ID) {
+        const fromChanges = (sectionChanges as { records?: Array<Record<string, unknown>> } | undefined)?.records;
+        const rows =
+          fromChanges ??
+          (getValueByPath(widgetValues, `${SPECIFIC_NEEDS_REG_ID}.records`) as Array<Record<string, unknown>> | undefined) ??
+          (widgetValues['specific_needs_table'] as Array<Record<string, unknown>> | undefined) ??
+          (schemaData?.[SPECIFIC_NEEDS_REG_ID]?.records as Array<Record<string, unknown>> | undefined) ??
+          [];
+        if (Array.isArray(rows)) {
+          for (const row of rows) {
+            if (!row || row.edit_action === 'DELETE') continue;
+            if (!checkPastDate(row.date_identified, 'Date Identified')) return false;
+          }
+        }
+      }
+
+      if (!sectionId || sectionId === TARGETING_SECTION_ID) {
+        const fromChanges = (sectionChanges as { records?: Array<Record<string, unknown>> } | undefined)?.records;
+        const rows =
+          fromChanges ??
+          (getValueByPath(widgetValues, `${PROGRAMME_REG_ID}.records`) as Array<Record<string, unknown>> | undefined) ??
+          (widgetValues['programme_enrolment_table'] as Array<Record<string, unknown>> | undefined) ??
+          (schemaData?.[PROGRAMME_REG_ID]?.records as Array<Record<string, unknown>> | undefined) ??
+          [];
+        if (Array.isArray(rows)) {
+          for (const row of rows) {
+            if (!row || row.edit_action === 'DELETE') continue;
+            if (!checkPastDate(row.enrolment_date, 'Enrolment Date')) return false;
+            const exitParsed = parseYmd(row.exit_date);
+            if (exitParsed && exitParsed.year < MIN_VALID_YEAR) {
+              toast.error(`Exit Date year must be ${MIN_VALID_YEAR} or later.`);
+              return false;
+            }
+          }
+        }
+      }
+
+      return true;
+    },
+    [widgetValues, schemaData],
+  );
+
+  const validateConsent = useCallback(
+    (sectionChanges?: SectionChanges) => {
+      const changes = sectionChanges as Record<string, unknown> | undefined;
+      const consentGiven =
+        changes?.informed_consent_given !== undefined
+          ? changes.informed_consent_given
+          : readField(widgetValues, schemaData, 'informed_consent_given');
+      if (consentGiven !== true) return true;
+      const docVal =
+        changes?.consent_document_id !== undefined
+          ? changes.consent_document_id
+          : readField(widgetValues, schemaData, 'consent_document_id');
+      const isEmpty =
+        docVal === null ||
+        docVal === undefined ||
+        (typeof docVal === 'string' && docVal.trim() === '');
+      if (isEmpty) {
+        toast.error('Consent Document is required when Informed Consent Given is Yes.');
         return false;
       }
       return true;
@@ -239,11 +463,23 @@ export default function MultiSectionAccordionForms({
 
   const handleSectionSave = useCallback(
     async (sectionChanges: SectionChanges) => {
-      if (sectionChanges.section_id === PERSONAL_INFO_SECTION_ID && !validateBirthAge(sectionChanges)) {
-        throw new Error('Birth date age limit exceeded');
+      if (sectionChanges.section_id === PERSONAL_INFO_SECTION_ID && !validatePersonalInfo(sectionChanges, true)) {
+        throw new Error('Personal identity validation failed');
       }
-      if (sectionChanges.section_id === UASC_SECTION_ID && !validateUascCounts(sectionChanges)) {
+      if (sectionChanges.section_id === HOUSEHOLD_SECTION_ID && !validateHouseholdCounts(sectionChanges)) {
+        throw new Error('Household count validation failed');
+      }
+      if (sectionChanges.section_id === IDENTITY_DOCS_SECTION_ID && !validateIdentityDocuments(sectionChanges)) {
+        throw new Error('Identity documents validation failed');
+      }
+      if (sectionChanges.section_id === UASC_SECTION_ID && !validateUascCounts(sectionChanges, true)) {
         throw new Error('UASC count validation failed');
+      }
+      if (sectionChanges.section_id === CONSENT_SECTION_ID && !validateConsent(sectionChanges)) {
+        throw new Error('Consent validation failed');
+      }
+      if (!validateOtherSectionDates(sectionChanges.section_id, sectionChanges)) {
+        throw new Error('Section date validation failed');
       }
       const section = sections.find(
         (s) => s?.section_ui_schema?.['section-id'] === sectionChanges.section_id,
@@ -257,7 +493,7 @@ export default function MultiSectionAccordionForms({
         throw new Error('Section save failed');
       }
     },
-    [sections, onAction, savedSections, validateBirthAge, validateUascCounts],
+    [sections, onAction, savedSections, validatePersonalInfo, validateHouseholdCounts, validateIdentityDocuments, validateUascCounts, validateConsent, validateOtherSectionDates],
   );
 
   const handleSubmit = async () => {
@@ -269,10 +505,22 @@ export default function MultiSectionAccordionForms({
       toast.warn(t('save_modified_sections_before_submit'));
       return;
     }
-    if (!validateBirthAge()) {
+    if (!validatePersonalInfo()) {
+      return;
+    }
+    if (!validateHouseholdCounts()) {
+      return;
+    }
+    if (!validateIdentityDocuments()) {
       return;
     }
     if (!validateUascCounts()) {
+      return;
+    }
+    if (!validateConsent()) {
+      return;
+    }
+    if (!validateOtherSectionDates()) {
       return;
     }
     const isValid = await formHandle.validate();

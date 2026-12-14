@@ -330,7 +330,7 @@ class MetadataConsistencyTests(unittest.TestCase):
             cols["unaccompanied_separated_status"]["widget-data-source"]["params"]["attribute_id"],
             "UNACCOMPANIED_CHILD",
         )
-        self.assertEqual({e.value for e in UnaccompaniedChildEnum}, {"UNACCOMPANIED", "SEPARATED"})
+        self.assertEqual({e.value for e in UnaccompaniedChildEnum}, {"UNACCOMPANIED", "SEPARATED", "NO"})
         child = cols["child_count"]
         self.assertEqual(child["widget"], "number")
         self.assertEqual(child["widget-data-format"], {"numericType": "integer"})

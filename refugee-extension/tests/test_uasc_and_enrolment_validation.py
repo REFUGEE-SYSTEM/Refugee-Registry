@@ -97,5 +97,64 @@ class RetiredColumnMigrationSqlTests(unittest.TestCase):
         self.assertIn('"g2p_register_programme_enrolments"', sql)
 
 
+class ArrivalAndExpiryValidationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_uasc_child_count_requires_status_and_clears_no(self):
+        from openg2p_registry_refugee_extension.register_domain.services.g2p_register_domain_service_uasc_child import (
+            G2PRegisterDomainServiceUASCChild,
+        )
+
+        svc = G2PRegisterDomainServiceUASCChild()
+        with self.assertRaises(Exception):
+            await svc.validate_domain_attributes([{"child_count": 2}])
+        rec = {"unaccompanied_separated_status": "NO", "child_count": 2}
+        await svc.validate_domain_attributes([rec])
+        self.assertIsNone(rec["child_count"])
+
+    async def test_identity_document_expiry_year_limit(self):
+        from openg2p_registry_refugee_extension.register_domain.services.g2p_register_domain_service_identity_document import (
+            G2PRegisterDomainServiceIdentityDocument,
+        )
+
+        svc = G2PRegisterDomainServiceIdentityDocument()
+        with self.assertRaises(Exception):
+            await svc.validate_domain_attributes([{"expiry_date": "8989-12-10"}])
+        await svc.validate_domain_attributes([{"expiry_date": "2035-12-31"}])
+
+    def test_arrival_date_vs_dob_and_year_bounds(self):
+        from openg2p_registry_refugee_extension.register_domain.services.g2p_register_domain_service_refugee import (
+            G2PRegisterDomainServiceRefugee,
+        )
+
+        svc = G2PRegisterDomainServiceRefugee.__new__(G2PRegisterDomainServiceRefugee)
+        with self.assertRaises(Exception):
+            svc._validate_dates({"birth_date": "2025-12-12", "arrival_date": "2020-10-10"})
+        with self.assertRaises(Exception):
+            svc._validate_dates({"birth_date": "2025-12-12", "arrival_date": "1010-12-12"})
+        with self.assertRaises(Exception):
+            svc._validate_dates({"arrival_date": "2025-12-12", "birth_date": None})
+        svc._validate_dates({"birth_date": "2025-12-12", "arrival_date": "2026-03-05"})
+        svc._validate_dates({"birth_date": "2025-12-12", "arrival_date": "2025-12-12"})
+
+    def test_consent_document_required_when_consent_given(self):
+        from openg2p_registry_refugee_extension.register_domain.services.g2p_register_domain_service_refugee import (
+            G2PRegisterDomainServiceRefugee,
+        )
+
+        svc = G2PRegisterDomainServiceRefugee.__new__(G2PRegisterDomainServiceRefugee)
+        with self.assertRaises(Exception):
+            svc._normalize({"informed_consent_given": True})
+        rec_yes = {"informed_consent_given": True, "consent_document_id": "doc-123"}
+        svc._normalize(rec_yes)
+        self.assertEqual(rec_yes["consent_document_id"], "doc-123")
+        rec_no = {
+            "informed_consent_given": False,
+            "informed_consent_date": "2026-01-01",
+            "consent_document_id": "doc-123",
+        }
+        svc._normalize(rec_no)
+        self.assertIsNone(rec_no["consent_document_id"])
+        self.assertIsNone(rec_no["informed_consent_date"])
+
+
 if __name__ == "__main__":
     unittest.main()
