@@ -23,6 +23,16 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useRuntimeConfig } from '@/context/RuntimeConfigContext';
 import { dataSourceRequestHandler } from '@/shared/services';
 import { brandingToWidgetTheme } from './brandingToWidgetTheme';
+import {
+  MAX_BIRTH_AGE_YEARS,
+  MAX_EXPIRY_YEAR,
+  MIN_VALID_YEAR,
+  computeCompletedYears,
+  formatAgeDisplay,
+  parseYmd,
+  todayYmd,
+  validateArrivalAgainstDob,
+} from '../utils/refugeeDateValidation';
 
 type AgeWidgetConfig = BaseWidgetConfig & {
   'widget-age-source'?: { id?: string; path?: string };
@@ -35,24 +45,6 @@ type CustomSelectConfig = BaseWidgetConfig & {
 
 const REFUGEE_REG_ID = 'a0000000-0000-0000-0000-000000000002';
 const PROGRAMME_RECORDS_PATH = 'a0000000-0000-0000-0000-000000000010.records';
-const MAX_BIRTH_AGE_YEARS = 120;
-
-function computeCalendarAge(y: number, mo: number, d: number): number {
-  const now = new Date();
-  let age = now.getFullYear() - y;
-  if (now.getMonth() + 1 < mo || (now.getMonth() + 1 === mo && now.getDate() < d)) {
-    age--;
-  }
-  return age;
-}
-
-function computeAgeFromDob(raw: unknown): string {
-  if (!raw) return '';
-  const m = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return '';
-  const age = computeCalendarAge(Number(m[1]), Number(m[2]), Number(m[3]));
-  return age < 0 ? '' : String(age);
-}
 
 function AgeWidget({ config }: { config: AgeWidgetConfig }) {
   const { t } = useWidgetContext();
@@ -63,7 +55,7 @@ function AgeWidget({ config }: { config: AgeWidgetConfig }) {
   if ((rawDob === null || rawDob === undefined || rawDob === '') && source.path) {
     rawDob = getValueByPath(values, source.path);
   }
-  const ageText = computeAgeFromDob(rawDob);
+  const ageText = formatAgeDisplay(rawDob);
   const rawLabel = config['widget-label'] || 'age';
   const label = t && t(rawLabel) ? t(rawLabel) : rawLabel;
 
@@ -282,19 +274,50 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
   const [errorSlot, setErrorSlot] = useState<HTMLElement | null>(null);
   const values = useSelector((state: { widget: { values: Record<string, unknown> } }) => state.widget.values);
 
+  const widgetId = config['widget-id'] || '';
   const rawDataPath = config['widget-data-path'];
   const isBirthDate =
-    config['widget-id'] === 'birth_date' ||
+    widgetId === 'birth_date' ||
     (typeof rawDataPath === 'string' && rawDataPath.endsWith('.birth_date'));
+  const isArrivalDate =
+    widgetId === 'arrival_date' ||
+    (typeof rawDataPath === 'string' && rawDataPath.endsWith('.arrival_date'));
+  const isExpiryDate =
+    widgetId === 'expiry_date' ||
+    widgetId.endsWith('-expiry_date') ||
+    (typeof rawDataPath === 'string' && rawDataPath.endsWith('.expiry_date'));
+  const isPastOnly = config['widget-data-format']?.dateConstraint === 'past-only';
 
-  const rawBirthDate = isBirthDate
-    ? values['birth_date'] ?? getValueByPath(values, `${REFUGEE_REG_ID}.birth_date`)
-    : undefined;
+  const rawBirthDate =
+    values['birth_date'] ?? getValueByPath(values, `${REFUGEE_REG_ID}.birth_date`);
+  const rawArrivalDate =
+    values['arrival_date'] ?? getValueByPath(values, `${REFUGEE_REG_ID}.arrival_date`);
+  const rawWidgetValue =
+    (widgetId ? values[widgetId] : undefined) ??
+    (typeof rawDataPath === 'string' ? getValueByPath(values, rawDataPath) : undefined);
+
+  const dobParsed = parseYmd(rawBirthDate);
+  const arrivalBlockedByMissingDob = isArrivalDate && !dobParsed && !config['widget-readonly'];
+  const arrivalInfo = isArrivalDate
+    ? validateArrivalAgainstDob(rawBirthDate, rawArrivalDate)
+    : null;
 
   useEffect(() => {
     const slot = containerRef.current?.querySelector<HTMLElement>('.flex-1.min-w-0') ?? null;
     setErrorSlot(slot);
   }, []);
+
+  useEffect(() => {
+    if (!isArrivalDate || !containerRef.current) return;
+    const inputs = containerRef.current.querySelectorAll<HTMLInputElement>('input');
+    const buttons = containerRef.current.querySelectorAll<HTMLButtonElement>('button');
+    inputs.forEach((el) => {
+      el.disabled = arrivalBlockedByMissingDob;
+    });
+    buttons.forEach((el) => {
+      el.disabled = arrivalBlockedByMissingDob;
+    });
+  }, [isArrivalDate, arrivalBlockedByMissingDob]);
 
   const checkSegments = () => {
     const root = containerRef.current;
@@ -324,33 +347,81 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
         return;
       }
     }
-    if (isBirthDate && yyyyVal.length === 4 && /^\d{4}$/.test(yyyyVal)) {
+
+    const currentYear = todayYmd().year;
+    if (yyyyVal.length === 4 && /^\d{4}$/.test(yyyyVal)) {
       const y = Number(yyyyVal);
-      const mo = mmVal.length > 0 ? Number(mmVal) : 1;
-      const d = ddVal.length > 0 ? Number(ddVal) : 1;
-      if (computeCalendarAge(y, mo, d) > MAX_BIRTH_AGE_YEARS) {
+      if ((isPastOnly || isBirthDate || isArrivalDate) && (y < MIN_VALID_YEAR || y > currentYear)) {
+        setSegmentError(`Year must be between ${MIN_VALID_YEAR} and ${currentYear}.`);
+        return;
+      }
+      if (isExpiryDate && (y < MIN_VALID_YEAR || y > MAX_EXPIRY_YEAR)) {
+        setSegmentError(`Expiry year must be between ${MIN_VALID_YEAR} and ${MAX_EXPIRY_YEAR}.`);
+        return;
+      }
+      if (!isPastOnly && !isBirthDate && !isArrivalDate && !isExpiryDate && y < MIN_VALID_YEAR) {
+        setSegmentError(`Year must be ${MIN_VALID_YEAR} or later.`);
+        return;
+      }
+      if (isBirthDate) {
+        const mo = mmVal.length > 0 ? Number(mmVal) : 1;
+        const d = ddVal.length > 0 ? Number(ddVal) : 1;
+        if (computeCompletedYears({ year: y, month: mo, day: d }, todayYmd()) > MAX_BIRTH_AGE_YEARS) {
+          setSegmentError(`Age cannot exceed ${MAX_BIRTH_AGE_YEARS} years. Please provide a valid Date of Birth.`);
+          return;
+        }
+      }
+    }
+
+    if (isBirthDate && dobParsed) {
+      if (dobParsed.year < MIN_VALID_YEAR || dobParsed.year > currentYear) {
+        setSegmentError(`Year must be between ${MIN_VALID_YEAR} and ${currentYear}.`);
+        return;
+      }
+      if (computeCompletedYears(dobParsed, todayYmd()) > MAX_BIRTH_AGE_YEARS) {
         setSegmentError(`Age cannot exceed ${MAX_BIRTH_AGE_YEARS} years. Please provide a valid Date of Birth.`);
         return;
       }
     }
-    if (isBirthDate && rawBirthDate) {
-      const m = String(rawBirthDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
-      if (m && computeCalendarAge(Number(m[1]), Number(m[2]), Number(m[3])) > MAX_BIRTH_AGE_YEARS) {
-        setSegmentError(`Age cannot exceed ${MAX_BIRTH_AGE_YEARS} years. Please provide a valid Date of Birth.`);
+
+    if (isArrivalDate && arrivalInfo?.error) {
+      setSegmentError(arrivalInfo.error);
+      return;
+    }
+
+    const parsedValue = parseYmd(rawWidgetValue);
+    if (isExpiryDate) {
+      if (parsedValue && (parsedValue.year < MIN_VALID_YEAR || parsedValue.year > MAX_EXPIRY_YEAR)) {
+        setSegmentError(`Expiry year must be between ${MIN_VALID_YEAR} and ${MAX_EXPIRY_YEAR}.`);
+        return;
+      }
+    } else if (isPastOnly && !isBirthDate && !isArrivalDate && parsedValue) {
+      if (parsedValue.year < MIN_VALID_YEAR || parsedValue.year > currentYear) {
+        setSegmentError(`Year must be between ${MIN_VALID_YEAR} and ${currentYear}.`);
         return;
       }
     }
+
     setSegmentError(null);
   };
 
   useEffect(() => {
-    if (!isBirthDate) return;
+    if (!isBirthDate && !isArrivalDate && !isExpiryDate && !isPastOnly) return;
     checkSegments();
-  }, [rawBirthDate, isBirthDate]);
+  }, [rawBirthDate, rawArrivalDate, rawWidgetValue, isBirthDate, isArrivalDate, isExpiryDate, isPastOnly]);
 
-  const errorNode = segmentError ? (
-    <p className="owt-field-error text-sm mt-1">{segmentError}</p>
-  ) : null;
+  const effectiveError = segmentError || (isArrivalDate ? arrivalInfo?.error ?? null : null);
+  const helperNode = (
+    <>
+      {effectiveError && <p className="owt-field-error text-sm mt-1">{effectiveError}</p>}
+      {!effectiveError && isArrivalDate && arrivalInfo?.helperText && (
+        <p className="text-xs owt-text-muted mt-1">{arrivalInfo.helperText}</p>
+      )}
+      {!effectiveError && isArrivalDate && arrivalInfo?.warning && (
+        <p className="text-xs text-amber-700 mt-1">{arrivalInfo.warning}</p>
+      )}
+    </>
+  );
 
   return (
     <div
@@ -359,7 +430,8 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
       onBlur={() => setTimeout(checkSegments, 0)}
     >
       <DateInputWidget config={config} />
-      {errorNode && (errorSlot ? createPortal(errorNode, errorSlot) : errorNode)}
+      {(effectiveError || (isArrivalDate && (arrivalInfo?.helperText || arrivalInfo?.warning))) &&
+        (errorSlot ? createPortal(helperNode, errorSlot) : helperNode)}
     </div>
   );
 }
@@ -368,6 +440,17 @@ function ValidatedNumberWidget({ config }: { config: BaseWidgetConfig }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const [errorSlot, setErrorSlot] = useState<HTMLElement | null>(null);
+  const values = useSelector((state: { widget: { values: Record<string, unknown> } }) => state.widget.values);
+  const widgetId = config['widget-id'] || '';
+  const isUascChildCount =
+    widgetId.startsWith('uasc_child_table-dlg-') && widgetId.endsWith('-child_count');
+  const statusWidgetId = isUascChildCount
+    ? `${widgetId.slice(0, widgetId.lastIndexOf('-') + 1)}unaccompanied_separated_status`
+    : '';
+  const uascStatus = statusWidgetId
+    ? String(values[statusWidgetId] ?? '').trim().toUpperCase()
+    : '';
+  const isChildCountReadonly = isUascChildCount && uascStatus === 'NO';
   const isInteger = config['widget-data-format']?.numericType === 'integer';
   const minVal = config['widget-data-validation']?.min;
 
@@ -375,6 +458,17 @@ function ValidatedNumberWidget({ config }: { config: BaseWidgetConfig }) {
     const slot = containerRef.current?.querySelector<HTMLElement>('.flex-1.min-w-0') ?? null;
     setErrorSlot(slot);
   }, []);
+
+  useEffect(() => {
+    if (!isUascChildCount || !containerRef.current) return;
+    const input = containerRef.current.querySelector<HTMLInputElement>('input');
+    if (!input) return;
+    input.readOnly = isChildCountReadonly;
+    input.disabled = isChildCountReadonly;
+    if (isChildCountReadonly) {
+      setInputError(null);
+    }
+  }, [isUascChildCount, isChildCountReadonly]);
 
   const checkNumericInput = (isBlur: boolean) => {
     const root = containerRef.current;
@@ -385,8 +479,16 @@ function ValidatedNumberWidget({ config }: { config: BaseWidgetConfig }) {
     }
     const input = root.querySelector<HTMLInputElement>('input');
     const raw = input?.value?.trim() || '';
+    if (isChildCountReadonly) {
+      setInputError(null);
+      return;
+    }
     if (!raw) {
       if (isBlur) setInputError(null);
+      return;
+    }
+    if (isUascChildCount && !uascStatus) {
+      setInputError('Please select a value in Unaccompanied or Separated Child first.');
       return;
     }
     const pattern = isInteger ? /^\d+$/ : /^-?\d+(\.\d+)?$/;
@@ -400,6 +502,11 @@ function ValidatedNumberWidget({ config }: { config: BaseWidgetConfig }) {
     }
     setInputError(null);
   };
+
+  useEffect(() => {
+    if (!isUascChildCount) return;
+    checkNumericInput(true);
+  }, [uascStatus, isUascChildCount]);
 
   const errorNode = inputError ? (
     <p className="owt-field-error text-sm mt-1">{inputError}</p>

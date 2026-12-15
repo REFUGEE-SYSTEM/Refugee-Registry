@@ -246,7 +246,19 @@ class MetadataConsistencyTests(unittest.TestCase):
         self.assertEqual(consent_doc_widgets[0]["widget-label"], "consent_document")
         self.assertEqual(
             consent_doc_widgets[0]["widget-data-options"],
-            {"accept": ".doc,.docx,.docm,.dot,.dotx,.pdf,.odt,.rtf,.txt,.pages,.wps"},
+            {
+                "accept": ".doc,.docx,.docm,.dot,.dotx,.pdf,.odt,.rtf,.txt,.pages,.wps",
+                "actions": [
+                    {
+                        "action": "show",
+                        "condition": {"field": "informed_consent_given", "operator": "equals", "value": True},
+                    },
+                    {
+                        "action": "require",
+                        "condition": {"field": "informed_consent_given", "operator": "equals", "value": True},
+                    },
+                ],
+            },
         )
 
     def test_every_metadata_insert_has_on_conflict(self):
@@ -330,7 +342,7 @@ class MetadataConsistencyTests(unittest.TestCase):
             cols["unaccompanied_separated_status"]["widget-data-source"]["params"]["attribute_id"],
             "UNACCOMPANIED_CHILD",
         )
-        self.assertEqual({e.value for e in UnaccompaniedChildEnum}, {"UNACCOMPANIED", "SEPARATED"})
+        self.assertEqual({e.value for e in UnaccompaniedChildEnum}, {"UNACCOMPANIED", "SEPARATED", "NO"})
         child = cols["child_count"]
         self.assertEqual(child["widget"], "number")
         self.assertEqual(child["widget-data-format"], {"numericType": "integer"})

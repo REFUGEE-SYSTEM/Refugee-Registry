@@ -105,13 +105,13 @@ class TestHouseholdValidation(unittest.TestCase):
     def test_valid_head_clears_relationship(self):
         rec = {
             "has_household": True,
-            "household_size": 4,
+            "household_size": 6,
             "number_of_males": 2,
             "number_of_females": 2,
             "number_of_children_under_18": 2,
             "is_head_of_household": True,
             "relationship_to_head": "SPOUSE",
-            "household_phone": "+251911000001",
+            "household_phone": "+256771000001",
             "household_address": "Zone A, Nakivale",
         }
         validate_and_normalize_household(rec)
@@ -120,7 +120,7 @@ class TestHouseholdValidation(unittest.TestCase):
     def test_valid_non_head_normalizes_relationship(self):
         rec = {
             "has_household": True,
-            "household_size": 3,
+            "household_size": 4,
             "number_of_males": 1,
             "number_of_females": 2,
             "number_of_children_under_18": 1,
@@ -139,7 +139,7 @@ class TestHouseholdValidation(unittest.TestCase):
             "number_of_children_under_18": 1,
             "is_head_of_household": False,
             "relationship_to_head": "CHILD",
-            "household_phone": "+251911000002",
+            "household_phone": "+256771000002",
             "household_address": "Block 2",
         }
         validate_and_normalize_household(rec)
@@ -189,6 +189,18 @@ class TestHouseholdValidation(unittest.TestCase):
                     "has_household": True,
                     "household_size": 2,
                     "number_of_children_under_18": 3,
+                }
+            )
+
+    def test_total_members_exceeds_size_raises(self):
+        with self.assertRaises(Exception):
+            validate_and_normalize_household(
+                {
+                    "has_household": True,
+                    "household_size": 3,
+                    "number_of_males": 1,
+                    "number_of_females": 1,
+                    "number_of_children_under_18": 2,
                 }
             )
 
