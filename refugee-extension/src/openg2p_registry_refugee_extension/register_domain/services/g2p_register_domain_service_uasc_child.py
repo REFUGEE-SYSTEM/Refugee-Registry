@@ -24,8 +24,17 @@ class G2PRegisterDomainServiceUASCChild(G2PRegisterDomainService):
     async def validate_domain_attributes(self, records: list[dict]):
         for record in records:
             validate_enum_values(record, _enum_fields())
+            status = str(record.get("unaccompanied_separated_status") or "").strip().upper()
             raw_count = record.get("child_count")
-            if raw_count is not None and raw_count != "":
+            has_count = raw_count is not None and raw_count != ""
+            if not status and has_count:
+                validation_error(
+                    "Please select a value in Unaccompanied or Separated Child before entering Child Count."
+                )
+            if status == "NO":
+                record["child_count"] = None
+                continue
+            if has_count:
                 try:
                     count = int(raw_count)
                 except (TypeError, ValueError):

@@ -36,8 +36,14 @@ def validate_enrolment_dates(record: dict, today: date) -> None:
     """Enrolment date not in the future; exit date not before enrolment date."""
     enrolment_date = parse_date(record.get("enrolment_date"))
     exit_date = parse_date(record.get("exit_date"))
+    if enrolment_date is not None and (
+        enrolment_date.year < 1906 or enrolment_date.year > today.year
+    ):
+        validation_error(f"enrolment_date year must be between 1906 and {today.year}")
     if enrolment_date is not None and enrolment_date > today:
         validation_error("enrolment_date must not be in the future")
+    if exit_date is not None and exit_date.year < 1906:
+        validation_error("exit_date year must be 1906 or later")
     if enrolment_date is not None and exit_date is not None and exit_date < enrolment_date:
         validation_error("exit_date must not be before enrolment_date")
 

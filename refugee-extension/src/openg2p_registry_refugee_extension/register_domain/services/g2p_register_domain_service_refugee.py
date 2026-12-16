@@ -98,7 +98,7 @@ HOUSEHOLD_RELATIONSHIP_CODES = {
     "NON_RELATIVE",
 }
 
-MOBILE_PHONE_RE = re.compile(r"^(?:\+251|0)?[79]\d{8}$")
+MOBILE_PHONE_RE = re.compile(r"^(?:\+256|0)?7\d{8}$")
 
 
 def validate_and_normalize_household(record: dict) -> None:
@@ -126,10 +126,10 @@ def validate_and_normalize_household(record: dict) -> None:
             validation_error(f"{count_field} must not be negative")
 
     if size is not None:
-        if (males or 0) + (females or 0) > size:
-            validation_error("number_of_males + number_of_females must not exceed household_size")
-        if (children or 0) > size:
-            validation_error("number_of_children_under_18 must not exceed household_size")
+        if (males or 0) + (females or 0) + (children or 0) > size:
+            validation_error(
+                "number_of_males + number_of_females + number_of_children_under_18 must not exceed household_size"
+            )
 
     if record.get("is_head_of_household") is True:
         record["relationship_to_head"] = None
@@ -148,7 +148,7 @@ def validate_and_normalize_household(record: dict) -> None:
         cleaned_phone = str(phone).strip()
         if not MOBILE_PHONE_RE.match(cleaned_phone):
             validation_error(
-                "household_phone must be a valid mobile number (e.g. +251912345678, 0912345678, or 912345678)"
+                "household_phone must be a valid Uganda mobile number (e.g. +256701234567, 0701234567, or 701234567)"
             )
         record["household_phone"] = cleaned_phone
 
@@ -204,8 +204,38 @@ class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
             "informed_consent_date",
         ):
             d = parse_date(record.get(field))
-            if d is not None and d > today:
+            if d is None:
+                continue
+            if d.year < 1906 or d.year > today.year:
+                validation_error(f"{field} year must be between 1906 and {today.year}.")
+            if d > today:
+                if field == "arrival_date":
+                    validation_error("Arrival date cannot be in the future.")
                 validation_error(f"{field} must not be in the future")
+
+        dob = parse_date(record.get("birth_date"))
+        arrival = parse_date(record.get("arrival_date"))
+        if arrival is not None:
+            if "birth_date" in record and dob is None:
+                validation_error("Please enter date of birth first.")
+            if dob is not None:
+                if arrival < dob:
+                    validation_error("Arrival date cannot be before date of birth.")
+                current_age = age_in_years(dob, today)
+                age_at_arrival = age_in_years(dob, arrival)
+                length_of_stay = age_in_years(arrival, today)
+                if (
+                    current_age is not None
+                    and age_at_arrival is not None
+                    and (age_at_arrival < 0 or age_at_arrival > current_age)
+                ):
+                    validation_error("Arrival date cannot be before date of birth.")
+                if (
+                    current_age is not None
+                    and length_of_stay is not None
+                    and length_of_stay > current_age
+                ):
+                    validation_error("Arrival date cannot be before date of birth.")
 
     def _validate_list_fields(self, record: dict) -> None:
         for field in ("languages_known", "partner_data_sharing_consent"):
@@ -221,6 +251,21 @@ class G2PRegisterDomainServiceRefugee(G2PRegisterDomainService):
     def _normalize(self, record: dict) -> None:
         if record.get("last_name"):
             record["last_name"] = str(record["last_name"]).strip().upper()
+        if "informed_consent_given" in record:
+            if not record.get("informed_consent_given"):
+                for field in (
+                    "informed_consent_date",
+                    "partner_data_sharing_consent",
+                    "consent_document_id",
+                ):
+                    if field in record or record.get(field) is not None:
+                        record[field] = None
+            else:
+                doc_id = record.get("consent_document_id")
+                if doc_id is None or (isinstance(doc_id, str) and not doc_id.strip()):
+                    validation_error(
+                        "consent_document_id is required when informed_consent_given is True"
+                    )
 
     def construct_search_text(self, payload: dict, extra: list[str] = None) -> str:
         _logger.info("Constructing search text for refugee")

@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 
 from openg2p_registry_core.services import G2PRegisterDomainService
 
@@ -22,12 +23,31 @@ def _enum_fields() -> dict:
     }
 
 
+MAX_EXPIRY_YEAR = 2035
+MIN_VALID_YEAR = 1906
+
+
 class G2PRegisterDomainServiceIdentityDocument(G2PRegisterDomainService):
     async def validate_domain_attributes(self, records: list[dict]):
+        today = date.today()
         for record in records:
             validate_enum_values(record, _enum_fields())
             issue_date = parse_date(record.get("issue_date"))
             expiry_date = parse_date(record.get("expiry_date"))
+            if issue_date is not None and (
+                issue_date.year < MIN_VALID_YEAR or issue_date.year > today.year
+            ):
+                validation_error(
+                    f"issue_date year must be between {MIN_VALID_YEAR} and {today.year}"
+                )
+            if issue_date is not None and issue_date > today:
+                validation_error("issue_date must not be in the future")
+            if expiry_date is not None and (
+                expiry_date.year < MIN_VALID_YEAR or expiry_date.year > MAX_EXPIRY_YEAR
+            ):
+                validation_error(
+                    f"expiry_date year must be between {MIN_VALID_YEAR} and {MAX_EXPIRY_YEAR}"
+                )
             if issue_date and expiry_date and expiry_date < issue_date:
                 validation_error("expiry_date must be on or after issue_date")
 

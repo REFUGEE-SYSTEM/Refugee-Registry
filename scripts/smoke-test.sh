@@ -114,22 +114,31 @@ hh_sec_cnt="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres
 hh_cols_cnt="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d "${REFUGEE_REGISTRY_DB:-refugee_registry_db}" -tAc "SELECT COUNT(*) FROM information_schema.columns WHERE table_name IN ('g2p_register_refugees','g2p_register_history_refugees','g2p_intake_form_refugees') AND column_name IN ('has_household','household_size','number_of_males','number_of_females','number_of_children_under_18','is_head_of_household','relationship_to_head','household_phone','household_address')")"
 [[ "${hh_cols_cnt:-0}" -eq 27 ]] && pass "All 9 household columns exist across live, history, and intake tables (27/27)" || fail "Household columns count unexpected: $hh_cols_cnt (expected 27)"
 
-lang_codes="$(curl -s -X POST "http://localhost:${REFUGEE_MDS_API_PORT:-8249}/attributes/get_attribute_values" \
-  -H "Authorization: Bearer ${staff_token}" -H "Content-Type: application/json" \
-  -d '{"request_header":{"sender_app_mnemonic":"REGISTRY","sender_app_url":"","request_id":"1","request_timestamp":"2026-01-01T00:00:00Z","instance_id":"1"},"request_body":{"request_payload":{"attribute_id":"LANGUAGE"}}}' \
-  | python3 -c "import sys,json; d=json.load(sys.stdin); vals=((d.get('response_body') or {}).get('response_payload') or {}).get('attribute_values') or []; print(','.join(v['value_code'] for v in sorted(vals, key=lambda x: x.get('sort_order',0))))" 2>/dev/null || true)"
+mds_attr_codes() {
+  local attr_id="$1"
+  local resp http_code body
+  resp="$(curl -sS --retry 3 --retry-delay 2 -w '\n%{http_code}' -X POST \
+    "http://localhost:${REFUGEE_MDS_API_PORT:-8249}/attributes/get_attribute_values" \
+    -H "Authorization: Bearer ${staff_token}" -H "Content-Type: application/json" \
+    -d "{\"request_header\":{\"sender_app_mnemonic\":\"REGISTRY\",\"sender_app_url\":\"\",\"request_id\":\"1\",\"request_timestamp\":\"2026-01-01T00:00:00Z\",\"instance_id\":\"1\"},\"request_body\":{\"request_payload\":{\"attribute_id\":\"${attr_id}\"}}}" || true)"
+  http_code="${resp##*$'\n'}"
+  body="${resp%$'\n'*}"
+  if [[ "$http_code" != "200" ]]; then
+    echo "[DEBUG] MDS ${attr_id} HTTP ${http_code}: ${body}" >&2
+    return 0
+  fi
+  python3 -c "import sys,json; d=json.load(sys.stdin); vals=((d.get('response_body') or {}).get('response_payload') or {}).get('attribute_values') or []; print(','.join(v['value_code'] for v in sorted(vals, key=lambda x: x.get('sort_order',0))))" <<< "$body" 2>/dev/null || {
+    echo "[DEBUG] MDS ${attr_id} invalid JSON: ${body}" >&2
+  }
+}
+
+lang_codes="$(mds_attr_codes "LANGUAGE")"
 [[ "$lang_codes" == "AR,SW,HA,AM,YO,OM,IG,ZU,FF,LN,SO,SN,MG" ]] && pass "MDS LANGUAGE values verified (13): $lang_codes" || fail "MDS LANGUAGE values unexpected: '$lang_codes'"
 
-origin_codes="$(curl -s -X POST "http://localhost:${REFUGEE_MDS_API_PORT:-8249}/attributes/get_attribute_values" \
-  -H "Authorization: Bearer ${staff_token}" -H "Content-Type: application/json" \
-  -d '{"request_header":{"sender_app_mnemonic":"REGISTRY","sender_app_url":"","request_id":"1","request_timestamp":"2026-01-01T00:00:00Z","instance_id":"1"},"request_body":{"request_payload":{"attribute_id":"COUNTRY_OF_ORIGIN"}}}' \
-  | python3 -c "import sys,json; d=json.load(sys.stdin); vals=((d.get('response_body') or {}).get('response_payload') or {}).get('attribute_values') or []; print(','.join(v['value_code'] for v in sorted(vals, key=lambda x: x.get('sort_order',0))))" 2>/dev/null || true)"
+origin_codes="$(mds_attr_codes "COUNTRY_OF_ORIGIN")"
 [[ "$origin_codes" == "SSD,COD,SDN,ERI,SOM,OTHER" ]] && pass "MDS COUNTRY_OF_ORIGIN values verified (6): $origin_codes" || fail "MDS COUNTRY_OF_ORIGIN values unexpected: '$origin_codes'"
 
-hh_rel_codes="$(curl -s -X POST "http://localhost:${REFUGEE_MDS_API_PORT:-8249}/attributes/get_attribute_values" \
-  -H "Authorization: Bearer ${staff_token}" -H "Content-Type: application/json" \
-  -d '{"request_header":{"sender_app_mnemonic":"REGISTRY","sender_app_url":"","request_id":"1","request_timestamp":"2026-01-01T00:00:00Z","instance_id":"1"},"request_body":{"request_payload":{"attribute_id":"REFUGEE_HOUSEHOLD_RELATIONSHIP"}}}' \
-  | python3 -c "import sys,json; d=json.load(sys.stdin); vals=((d.get('response_body') or {}).get('response_payload') or {}).get('attribute_values') or []; print(','.join(v['value_code'] for v in sorted(vals, key=lambda x: x.get('sort_order',0))))" 2>/dev/null || true)"
+hh_rel_codes="$(mds_attr_codes "REFUGEE_HOUSEHOLD_RELATIONSHIP")"
 [[ "$hh_rel_codes" == "SPOUSE,CHILD,PARENT,SIBLING,GRANDPARENT,OTHER_RELATIVE,NON_RELATIVE" ]] && pass "MDS REFUGEE_HOUSEHOLD_RELATIONSHIP values verified (7): $hh_rel_codes" || fail "MDS REFUGEE_HOUSEHOLD_RELATIONSHIP values unexpected: '$hh_rel_codes'"
 
 if [[ "${LOAD_SAMPLE_DATA:-true}" == "true" ]]; then
