@@ -204,12 +204,25 @@ class TestHouseholdValidation(unittest.TestCase):
                 }
             )
 
+    def test_total_members_less_than_size_raises(self):
+        with self.assertRaises(Exception):
+            validate_and_normalize_household(
+                {
+                    "has_household": True,
+                    "household_size": 6,
+                    "number_of_males": 2,
+                    "number_of_females": 2,
+                    "number_of_children_under_18": 1,
+                }
+            )
+
     def test_invalid_relationship_raises(self):
         with self.assertRaises(Exception):
             validate_and_normalize_household(
                 {
                     "has_household": True,
                     "household_size": 2,
+                    "number_of_males": 2,
                     "is_head_of_household": False,
                     "relationship_to_head": "COUSIN",
                 }
