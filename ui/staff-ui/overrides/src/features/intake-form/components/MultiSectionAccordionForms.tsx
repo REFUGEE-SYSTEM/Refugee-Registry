@@ -353,10 +353,10 @@ export default function MultiSectionAccordionForms({
       const males = Number(readHh('number_of_males') || 0);
       const females = Number(readHh('number_of_females') || 0);
       const children = Number(readHh('number_of_children_under_18') || 0);
-      if (males + females + children > size) {
+      if (males + females + children !== size) {
         const total = males + females + children;
         toast.error(
-          `Total of Males (${males}) + Females (${females}) + Children Under 18 (${children}) = ${total}, which cannot exceed Household Size (${size}).`,
+          `Total of Males (${males}) + Females (${females}) + Children Under 18 (${children}) = ${total}, which must equal Household Size (${size}).`,
         );
         return false;
       }
