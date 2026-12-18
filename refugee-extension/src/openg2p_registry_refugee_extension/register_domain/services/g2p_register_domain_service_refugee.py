@@ -126,9 +126,9 @@ def validate_and_normalize_household(record: dict) -> None:
             validation_error(f"{count_field} must not be negative")
 
     if size is not None:
-        if (males or 0) + (females or 0) + (children or 0) > size:
+        if (males or 0) + (females or 0) + (children or 0) != size:
             validation_error(
-                "number_of_males + number_of_females + number_of_children_under_18 must not exceed household_size"
+                "number_of_males + number_of_females + number_of_children_under_18 must equal household_size"
             )
 
     if record.get("is_head_of_household") is True:
