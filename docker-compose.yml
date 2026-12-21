@@ -421,6 +421,8 @@ services:
       context: .
       dockerfile: ./docker/staff-ui/Dockerfile
     image: refugee-registry-staff-ui:cascade
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       staff-api:
         condition: service_healthy

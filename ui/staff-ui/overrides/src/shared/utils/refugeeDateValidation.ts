@@ -188,3 +188,96 @@ export function validateArrivalAgainstDob(
     currentAgeYears,
   };
 }
+
+export interface ProgrammeDates {
+  createDate: string | null;
+  closingDate: string | null;
+  status?: string | null;
+}
+
+export interface EnrolmentDateValidationResult {
+  error: string | null;
+  helperText: string | null;
+}
+
+export function validateEnrolmentDateAgainstProgramme(
+  enrolmentRaw: unknown,
+  programmeDates: ProgrammeDates | null | undefined,
+): EnrolmentDateValidationResult {
+  const createYmd = programmeDates?.createDate ? parseYmd(programmeDates.createDate) : null;
+  const closingYmd = programmeDates?.closingDate ? parseYmd(programmeDates.closingDate) : null;
+
+  let rangeHelper: string | null = null;
+  if (createYmd && closingYmd) {
+    rangeHelper = `Valid enrolment window: ${programmeDates!.createDate} to ${programmeDates!.closingDate}.`;
+  } else if (createYmd) {
+    rangeHelper = `Valid enrolment from ${programmeDates!.createDate} (no closing date).`;
+  } else if (closingYmd) {
+    rangeHelper = `Valid enrolment up to ${programmeDates!.closingDate}.`;
+  }
+
+  const hasRaw =
+    enrolmentRaw !== null && enrolmentRaw !== undefined && String(enrolmentRaw).trim() !== '';
+  const enrolment = parseYmd(enrolmentRaw);
+  if (!enrolment) {
+    return {
+      error: hasRaw ? 'Enrolment Date must be a valid date.' : null,
+      helperText: rangeHelper,
+    };
+  }
+
+  const today = todayYmd();
+  if (enrolment.year < MIN_VALID_YEAR || enrolment.year > today.year) {
+    return {
+      error: `Enrolment Date year must be between ${MIN_VALID_YEAR} and ${today.year}.`,
+      helperText: rangeHelper,
+    };
+  }
+  if (compareYmd(enrolment, today) > 0) {
+    return {
+      error: 'Enrolment Date cannot be in the future.',
+      helperText: rangeHelper,
+    };
+  }
+  if (createYmd && compareYmd(enrolment, createYmd) < 0) {
+    return {
+      error: `Enrolment Date cannot be earlier than the programme Created On date (${programmeDates!.createDate}).`,
+      helperText: rangeHelper,
+    };
+  }
+  if (closingYmd && compareYmd(enrolment, closingYmd) > 0) {
+    return {
+      error: `Enrolment Date cannot be after the programme closing date (${programmeDates!.closingDate}).`,
+      helperText: rangeHelper,
+    };
+  }
+
+  return { error: null, helperText: rangeHelper };
+}
+
+export function validateExitDateAgainstEnrolment(
+  enrolmentRaw: unknown,
+  exitRaw: unknown,
+): EnrolmentDateValidationResult {
+  if (exitRaw === null || exitRaw === undefined || String(exitRaw).trim() === '') {
+    return { error: null, helperText: null };
+  }
+  const exit = parseYmd(exitRaw);
+  if (!exit) {
+    return { error: 'Exit Date must be a valid date.', helperText: null };
+  }
+  if (exit.year < MIN_VALID_YEAR) {
+    return { error: `Exit Date year must be ${MIN_VALID_YEAR} or later.`, helperText: null };
+  }
+  const enrolment = parseYmd(enrolmentRaw);
+  if (!enrolment) {
+    return { error: 'Please enter a valid Enrolment Date before setting Exit Date.', helperText: null };
+  }
+  if (compareYmd(exit, enrolment) <= 0) {
+    return {
+      error: 'Exit Date must be later than Enrolment Date.',
+      helperText: null,
+    };
+  }
+  return { error: null, helperText: null };
+}
