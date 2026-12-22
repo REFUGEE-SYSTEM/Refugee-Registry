@@ -21,10 +21,13 @@ import {
   MAX_BIRTH_AGE_YEARS,
   MAX_EXPIRY_YEAR,
   MIN_VALID_YEAR,
+  type ProgrammeDates,
   computeCompletedYears,
   parseYmd,
   todayYmd,
   validateArrivalAgainstDob,
+  validateEnrolmentDateAgainstProgramme,
+  validateExitDateAgainstEnrolment,
 } from '../../../shared/utils/refugeeDateValidation';
 
 export type SectionStatus = 'Saved' | null;
@@ -342,6 +345,32 @@ export default function MultiSectionAccordionForms({
     [widgetValues, schemaData],
   );
 
+  const [pbmsProgramDates, setPbmsProgramDates] = useState<Record<string, ProgrammeDates>>({});
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/pbms/programs', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : { programs: [] }))
+      .then((data) => {
+        if (!active) return;
+        const map: Record<string, ProgrammeDates> = {};
+        for (const p of data?.programs || []) {
+          const dates: ProgrammeDates = {
+            createDate: p?.create_date || null,
+            closingDate: p?.closing_date || null,
+            status: p?.program_status ? String(p.program_status).trim().toUpperCase() : null,
+          };
+          if (p?.program_mnemonic) map[String(p.program_mnemonic).trim().toLowerCase()] = dates;
+          if (p?.value_id) map[String(p.value_id).trim().toLowerCase()] = dates;
+        }
+        setPbmsProgramDates(map);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const validateHouseholdCounts = useCallback(
     (sectionChanges?: SectionChanges) => {
       const changes = sectionChanges as Record<string, unknown> | undefined;
@@ -422,9 +451,20 @@ export default function MultiSectionAccordionForms({
           for (const row of rows) {
             if (!row || row.edit_action === 'DELETE') continue;
             if (!checkPastDate(row.enrolment_date, 'Enrolment Date')) return false;
-            const exitParsed = parseYmd(row.exit_date);
-            if (exitParsed && exitParsed.year < MIN_VALID_YEAR) {
-              toast.error(`Exit Date year must be ${MIN_VALID_YEAR} or later.`);
+            const progKey = String(row.programme ?? '').trim().toLowerCase();
+            const progDates = progKey ? pbmsProgramDates[progKey] ?? null : null;
+            if (progDates?.status && progDates.status !== 'ACTIVE') {
+              toast.error(`Programme '${row.programme}' is not active and cannot be selected.`);
+              return false;
+            }
+            const enrolCheck = validateEnrolmentDateAgainstProgramme(row.enrolment_date, progDates);
+            if (enrolCheck.error) {
+              toast.error(enrolCheck.error);
+              return false;
+            }
+            const exitCheck = validateExitDateAgainstEnrolment(row.enrolment_date, row.exit_date);
+            if (exitCheck.error) {
+              toast.error(exitCheck.error);
               return false;
             }
           }
@@ -433,7 +473,7 @@ export default function MultiSectionAccordionForms({
 
       return true;
     },
-    [widgetValues, schemaData],
+    [widgetValues, schemaData, pbmsProgramDates],
   );
 
   const validateConsent = useCallback(
