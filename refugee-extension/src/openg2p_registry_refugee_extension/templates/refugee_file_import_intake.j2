@@ -1,0 +1,187 @@
+{#-
+  Refugee Registry file import, Refugee Individual Intake.
+  One flat row of a CSV or Excel file becomes the sections of one Refugee intake submission.
+  A value the register cannot take fails this row only, with the column named in the error.
+-#}
+{% macro refuse(message) %}{{ unset.__class__(message)() }}{% endmacro %}
+
+{% set row = expanded if expanded is defined else {} %}
+{% set cell = {} %}
+{% for key, raw in row.items() %}{% set _ = cell.update({(key | string | trim | lower): ((raw if raw is not none else '') | string | trim)}) %}{% endfor %}
+
+{% set file_columns = [
+  'last_name', 'given_name', 'gender', 'is_birth_date_estimated', 'birth_date', 'place_of_birth',
+  'marital_status', 'country_of_origin', 'nationality', 'languages_known', 'arrival_date',
+  'current_region', 'current_settlement',
+  'has_household', 'household_size', 'number_of_males', 'number_of_females',
+  'number_of_children_under_18', 'is_head_of_household', 'relationship_to_head',
+  'household_phone', 'household_address',
+  'legal_status', 'rsd_application_date', 'security_screening_status',
+  'wg_seeing', 'wg_hearing', 'wg_walking', 'wg_remembering', 'wg_self_care', 'wg_communicating',
+  'has_serious_medical_condition',
+  'informed_consent_given', 'informed_consent_date', 'partner_data_sharing_consent',
+  'document_type', 'document_number', 'issue_date', 'expiry_date',
+  'need_category', 'date_identified', 'notes',
+  'unaccompanied_separated_status', 'child_count',
+  'programme', 'enrolment_date', 'exit_date', 'exit_reason'
+] %}
+
+{% if not (cell | select('in', file_columns) | list) %}{{ refuse('This file is not a CSV or Excel file of the Refugee Intake template: none of its columns matches the template. Use Download sample file in Import from file.') }}{% endif %}
+{% set unexpected = cell.keys() | reject('in', file_columns) | reject('equalto', '') | list %}
+{% if unexpected %}{{ refuse('Unexpected columns: ' ~ unexpected[:5] | join(', ') ~ (' and ' ~ (unexpected | length - 5) ~ ' more' if unexpected | length > 5 else '') ~ '. Use the Refugee Intake sample file.') }}{% endif %}
+
+{% if not cell.get('given_name') %}{{ refuse('Given Name(s) (given_name) is required') }}{% endif %}
+{% if not cell.get('last_name') %}{{ refuse('Surname / Family Name (last_name) is required') }}{% endif %}
+
+{% set wg_allowed = ['NO_DIFFICULTY', 'SOME_DIFFICULTY', 'A_LOT_OF_DIFFICULTY', 'CANNOT_DO_AT_ALL'] %}
+{% set choice_columns = {
+  'gender': ['MALE', 'FEMALE'],
+  'marital_status': ['SINGLE', 'MARRIED', 'DIVORCED', 'SEPARATED', 'WIDOWED', 'ENGAGED'],
+  'legal_status': ['ASYLUM_SEEKER_LODGED', 'ASYLUM_SEEKER_PENDING_INTERVIEW', 'ASYLUM_SEEKER_PENDING_APPEAL', 'RECOGNISED_REFUGEE', 'REJECTED', 'EXCLUDED', 'HOST_COMMUNITY'],
+  'security_screening_status': ['CLEARED', 'PENDING', 'REFERRED'],
+  'wg_seeing': wg_allowed,
+  'wg_hearing': wg_allowed,
+  'wg_walking': wg_allowed,
+  'wg_remembering': wg_allowed,
+  'wg_self_care': wg_allowed,
+  'wg_communicating': wg_allowed
+} %}
+
+{% set personal = {} %}
+{% for key in ['last_name', 'given_name', 'place_of_birth', 'country_of_origin', 'nationality', 'current_region', 'current_settlement'] %}
+  {% if cell.get(key) %}{% set _ = personal.update({key: cell[key]}) %}{% endif %}
+{% endfor %}
+{% for key in ['country_of_origin', 'nationality', 'current_region', 'current_settlement'] %}
+  {% if personal.get(key) %}{% set _ = personal.update({key: personal[key] | upper}) %}{% endif %}
+{% endfor %}
+{% for key in ['gender', 'marital_status'] %}
+  {% set val = cell.get(key, '') | upper %}
+  {% if val %}
+    {% if val not in choice_columns[key] %}{{ refuse('column ' ~ key ~ ' must be one of ' ~ choice_columns[key] | join(', ') ~ ', got ' ~ val) }}{% endif %}
+    {% set _ = personal.update({key: val}) %}
+  {% endif %}
+{% endfor %}
+{% for key in ['is_birth_date_estimated'] %}
+  {% set val = cell.get(key, '') | lower %}
+  {% if val %}
+    {% if val not in ['true', 'yes', '1', 'false', 'no', '0'] %}{{ refuse('column ' ~ key ~ ' must be yes or no, got ' ~ val) }}{% endif %}
+    {% set _ = personal.update({key: val in ['true', 'yes', '1']}) %}
+  {% endif %}
+{% endfor %}
+{% for key in ['birth_date', 'arrival_date'] %}
+  {% set val = cell.get(key, '')[:10] %}
+  {% if val %}
+    {% set parts = val.split('-') %}
+    {% if not (parts | length == 3 and parts[0] | length == 4 and parts[1] | length == 2 and parts[2] | length == 2 and (parts | join('')).isdigit()) %}{{ refuse('column ' ~ key ~ ' must be YYYY-MM-DD, got ' ~ val) }}{% endif %}
+    {% set _ = personal.update({key: val}) %}
+  {% endif %}
+{% endfor %}
+{% set langs = cell.get('languages_known', '').split(';') | map('trim') | reject('equalto', '') | map('upper') | list %}
+{% if langs %}{% set _ = personal.update({'languages_known': langs}) %}{% endif %}
+
+{% set household = {} %}
+{% for key in ['has_household', 'is_head_of_household'] %}
+  {% set val = cell.get(key, '') | lower %}
+  {% if val %}
+    {% if val not in ['true', 'yes', '1', 'false', 'no', '0'] %}{{ refuse('column ' ~ key ~ ' must be yes or no, got ' ~ val) }}{% endif %}
+    {% set _ = household.update({key: val in ['true', 'yes', '1']}) %}
+  {% endif %}
+{% endfor %}
+{% for key in ['household_size', 'number_of_males', 'number_of_females', 'number_of_children_under_18'] %}
+  {% set val = cell.get(key, '') %}
+  {% if val %}
+    {% if not val.isdigit() %}{{ refuse('column ' ~ key ~ ' must be a whole number, got ' ~ val) }}{% endif %}
+    {% set _ = household.update({key: val | int}) %}
+  {% endif %}
+{% endfor %}
+{% for key in ['relationship_to_head', 'household_phone', 'household_address'] %}
+  {% if cell.get(key) %}{% set _ = household.update({key: cell[key]}) %}{% endif %}
+{% endfor %}
+{% if household.get('relationship_to_head') %}{% set _ = household.update({'relationship_to_head': household['relationship_to_head'] | upper}) %}{% endif %}
+
+{% set legal = {} %}
+{% for key in ['legal_status', 'security_screening_status'] %}
+  {% set val = cell.get(key, '') | upper %}
+  {% if val %}
+    {% if val not in choice_columns[key] %}{{ refuse('column ' ~ key ~ ' must be one of ' ~ choice_columns[key] | join(', ') ~ ', got ' ~ val) }}{% endif %}
+    {% set _ = legal.update({key: val}) %}
+  {% endif %}
+{% endfor %}
+{% set rsd_date = cell.get('rsd_application_date', '')[:10] %}
+{% if rsd_date %}
+  {% set parts = rsd_date.split('-') %}
+  {% if not (parts | length == 3 and parts[0] | length == 4 and parts[1] | length == 2 and parts[2] | length == 2 and (parts | join('')).isdigit()) %}{{ refuse('column rsd_application_date must be YYYY-MM-DD, got ' ~ rsd_date) }}{% endif %}
+  {% set _ = legal.update({'rsd_application_date': rsd_date}) %}
+{% endif %}
+
+{% set health = {} %}
+{% for key in ['wg_seeing', 'wg_hearing', 'wg_walking', 'wg_remembering', 'wg_self_care', 'wg_communicating'] %}
+  {% set val = cell.get(key, '') | upper %}
+  {% if val %}
+    {% if val not in choice_columns[key] %}{{ refuse('column ' ~ key ~ ' must be one of ' ~ choice_columns[key] | join(', ') ~ ', got ' ~ val) }}{% endif %}
+    {% set _ = health.update({key: val}) %}
+  {% endif %}
+{% endfor %}
+{% set med = cell.get('has_serious_medical_condition', '') | lower %}
+{% if med %}
+  {% if med not in ['true', 'yes', '1', 'false', 'no', '0'] %}{{ refuse('column has_serious_medical_condition must be yes or no, got ' ~ med) }}{% endif %}
+  {% set _ = health.update({'has_serious_medical_condition': med in ['true', 'yes', '1']}) %}
+{% endif %}
+
+{% set consent = {} %}
+{% set cg = cell.get('informed_consent_given', '') | lower %}
+{% if cg %}
+  {% if cg not in ['true', 'yes', '1', 'false', 'no', '0'] %}{{ refuse('column informed_consent_given must be yes or no, got ' ~ cg) }}{% endif %}
+  {% set _ = consent.update({'informed_consent_given': cg in ['true', 'yes', '1']}) %}
+{% endif %}
+{% set cdate = cell.get('informed_consent_date', '')[:10] %}
+{% if cdate %}
+  {% set parts = cdate.split('-') %}
+  {% if not (parts | length == 3 and parts[0] | length == 4 and parts[1] | length == 2 and parts[2] | length == 2 and (parts | join('')).isdigit()) %}{{ refuse('column informed_consent_date must be YYYY-MM-DD, got ' ~ cdate) }}{% endif %}
+  {% set _ = consent.update({'informed_consent_date': cdate}) %}
+{% endif %}
+{% set pconsent = cell.get('partner_data_sharing_consent', '').split(';') | map('trim') | reject('equalto', '') | map('upper') | list %}
+{% if pconsent %}{% set _ = consent.update({'partner_data_sharing_consent': pconsent}) %}{% endif %}
+
+{% set sections = {'rf_refugee_personal_info': [personal]} %}
+{% if household %}{% set _ = sections.update({'rf_rf_household': [household]}) %}{% endif %}
+{% if legal %}{% set _ = sections.update({'rf_rf_legal_status': [legal]}) %}{% endif %}
+{% if health %}{% set _ = sections.update({'rf_rf_health': [health]}) %}{% endif %}
+{% if consent %}{% set _ = sections.update({'rf_rf_consent': [consent]}) %}{% endif %}
+
+{% if cell.get('document_type') or cell.get('document_number') %}
+  {% set id_doc = {} %}
+  {% if cell.get('document_type') %}{% set _ = id_doc.update({'document_type': cell['document_type'] | upper}) %}{% endif %}
+  {% if cell.get('document_number') %}{% set _ = id_doc.update({'document_number': cell['document_number']}) %}{% endif %}
+  {% for key in ['issue_date', 'expiry_date'] %}
+    {% set val = cell.get(key, '')[:10] %}
+    {% if val %}{% set _ = id_doc.update({key: val}) %}{% endif %}
+  {% endfor %}
+  {% set _ = sections.update({'rf_identity_documents': [id_doc]}) %}
+{% endif %}
+
+{% if cell.get('need_category') %}
+  {% set sn = {'need_category': cell['need_category'] | upper} %}
+  {% if cell.get('date_identified') %}{% set _ = sn.update({'date_identified': cell['date_identified'][:10]}) %}{% endif %}
+  {% if cell.get('notes') %}{% set _ = sn.update({'notes': cell['notes']}) %}{% endif %}
+  {% set _ = sections.update({'rf_specific_needs': [sn]}) %}
+{% endif %}
+
+{% if cell.get('unaccompanied_separated_status') %}
+  {% set uasc = {'unaccompanied_separated_status': cell['unaccompanied_separated_status'] | upper} %}
+  {% if cell.get('child_count') %}
+    {% if not cell['child_count'].isdigit() %}{{ refuse('column child_count must be a whole number, got ' ~ cell['child_count']) }}{% endif %}
+    {% set _ = uasc.update({'child_count': cell['child_count'] | int}) %}
+  {% endif %}
+  {% set _ = sections.update({'rf_rf_uasc': [uasc]}) %}
+{% endif %}
+
+{% if cell.get('programme') %}
+  {% set prog = {'programme': cell['programme'] | upper} %}
+  {% if cell.get('enrolment_date') %}{% set _ = prog.update({'enrolment_date': cell['enrolment_date'][:10]}) %}{% endif %}
+  {% if cell.get('exit_date') %}{% set _ = prog.update({'exit_date': cell['exit_date'][:10]}) %}{% endif %}
+  {% if cell.get('exit_reason') %}{% set _ = prog.update({'exit_reason': cell['exit_reason'] | upper}) %}{% endif %}
+  {% set _ = sections.update({'rf_rf_targeting': [prog]}) %}
+{% endif %}
+
+{{ sections | tojson }}
