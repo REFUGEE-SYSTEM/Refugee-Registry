@@ -4,5 +4,19 @@ from ...register_domain.models import G2PRegisterRefugee
 
 
 class G2PRefugeeEnricherService(G2PPayloadEnricherInterface):
-    def enrich(self, payload: dict) -> dict:
+    def enrich(self, payload: dict, session=None) -> dict:
         return payload
+
+
+G2PRefugeeEnricherService = G2PRefugeeEnricherService
+G2PPassThroughEnricherService = G2PRefugeeEnricherService
+G2PDciIndividualCreateEnricherService = G2PRefugeeEnricherService
+G2PDciIndividualUpdateEnricherService = G2PRefugeeEnricherService
+G2PDciIndividualDeleteEnricherService = G2PRefugeeEnricherService
+G2PCrvsVCIndividualCreateEnricherService = G2PRefugeeEnricherService
+G2PSpdciIndividualCreateEnricherService = G2PRefugeeEnricherService
+G2PSpdciIndividualUpdateEnricherService = G2PRefugeeEnricherService
+G2PSpdciIndividualDeleteEnricherService = G2PRefugeeEnricherService
+G2PUndpIndividualCreateEnricherService = G2PRefugeeEnricherService
+G2PUndpIndividualUpdateEnricherService = G2PRefugeeEnricherService
+G2PUndpIndividualDeleteEnricherService = G2PRefugeeEnricherService

@@ -27,12 +27,56 @@ import {
   MAX_BIRTH_AGE_YEARS,
   MAX_EXPIRY_YEAR,
   MIN_VALID_YEAR,
+  type ProgrammeDates,
   computeCompletedYears,
   formatAgeDisplay,
   parseYmd,
   todayYmd,
   validateArrivalAgainstDob,
+  validateEnrolmentDateAgainstProgramme,
+  validateExitDateAgainstEnrolment,
 } from '../utils/refugeeDateValidation';
+
+let pbmsProgramsPromise: Promise<Record<string, ProgrammeDates>> | null = null;
+let pbmsProgramsCache: Record<string, ProgrammeDates> | null = null;
+
+function loadPbmsProgramDates(forceRefresh = false): Promise<Record<string, ProgrammeDates>> {
+  if (pbmsProgramsCache && !forceRefresh) return Promise.resolve(pbmsProgramsCache);
+  if (!pbmsProgramsPromise || forceRefresh) {
+    pbmsProgramsPromise = fetch('/api/pbms/programs', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : { programs: [] }))
+      .then((data) => {
+        const map: Record<string, ProgrammeDates> = {};
+        for (const p of data?.programs || []) {
+          const dates: ProgrammeDates = {
+            createDate: p?.create_date || null,
+            closingDate: p?.closing_date || null,
+            status: p?.program_status ? String(p.program_status).trim().toUpperCase() : null,
+          };
+          if (p?.program_mnemonic) map[String(p.program_mnemonic).trim().toLowerCase()] = dates;
+          if (p?.value_id) map[String(p.value_id).trim().toLowerCase()] = dates;
+        }
+        pbmsProgramsCache = map;
+        return map;
+      })
+      .catch(() => pbmsProgramsCache || {});
+  }
+  return pbmsProgramsPromise;
+}
+
+function usePbmsProgramDates(): Record<string, ProgrammeDates> {
+  const [map, setMap] = useState<Record<string, ProgrammeDates>>(() => pbmsProgramsCache || {});
+  useEffect(() => {
+    let active = true;
+    loadPbmsProgramDates(true).then((res) => {
+      if (active) setMap(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return map;
+}
 
 type AgeWidgetConfig = BaseWidgetConfig & {
   'widget-age-source'?: { id?: string; path?: string };
@@ -133,6 +177,7 @@ function FilteredProgrammeSelectWidget({ config }: { config: CustomSelectConfig 
   } = useBaseWidget({ config });
   const { t } = useWidgetContext();
   const values = useSelector((state: { widget: { values: Record<string, unknown> } }) => state.widget.values);
+  const pbmsProgramInfo = usePbmsProgramDates();
 
   const excludedProgrammes = useMemo(() => {
     const rawRows =
@@ -156,7 +201,14 @@ function FilteredProgrammeSelectWidget({ config }: { config: CustomSelectConfig 
     return <SelectWidget config={config} />;
   }
 
-  const options = dataSourceOptions.filter((opt) => !excludedProgrammes.has(String(opt.value)));
+  const options = dataSourceOptions.filter((opt) => {
+    if (excludedProgrammes.has(String(opt.value))) return false;
+    const valKey = String(opt.value ?? '').trim().toLowerCase();
+    const lblKey = String(opt.label ?? '').trim().toLowerCase();
+    const info = pbmsProgramInfo[valKey] ?? pbmsProgramInfo[lblKey];
+    if (info && info.status && info.status !== 'ACTIVE') return false;
+    return true;
+  });
   const rawLabel = widgetConfig['widget-label'] || 'programme_enrolled';
   const label = t && t(rawLabel) ? t(rawLabel) : rawLabel;
 
@@ -286,7 +338,31 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
     widgetId === 'expiry_date' ||
     widgetId.endsWith('-expiry_date') ||
     (typeof rawDataPath === 'string' && rawDataPath.endsWith('.expiry_date'));
+  const isEnrolmentDate =
+    widgetId === 'enrolment_date' ||
+    widgetId.endsWith('-enrolment_date') ||
+    (typeof rawDataPath === 'string' && rawDataPath.endsWith('.enrolment_date'));
+  const isExitDate =
+    widgetId === 'exit_date' ||
+    widgetId.endsWith('-exit_date') ||
+    (typeof rawDataPath === 'string' && rawDataPath.endsWith('.exit_date'));
   const isPastOnly = config['widget-data-format']?.dateConstraint === 'past-only';
+
+  const pbmsProgramDates = usePbmsProgramDates();
+  const programmeWidgetId =
+    widgetId.startsWith('programme_enrolment_table-dlg-') && widgetId.endsWith('-enrolment_date')
+      ? `${widgetId.slice(0, widgetId.lastIndexOf('-') + 1)}programme`
+      : '';
+  const selectedProgramme = programmeWidgetId
+    ? String(values[programmeWidgetId] ?? '').trim().toLowerCase()
+    : '';
+  const selectedProgrammeDates = selectedProgramme ? pbmsProgramDates[selectedProgramme] ?? null : null;
+
+  const enrolmentWidgetId =
+    widgetId.startsWith('programme_enrolment_table-dlg-') && widgetId.endsWith('-exit_date')
+      ? `${widgetId.slice(0, widgetId.lastIndexOf('-') + 1)}enrolment_date`
+      : '';
+  const siblingEnrolmentDate = enrolmentWidgetId ? values[enrolmentWidgetId] : undefined;
 
   const rawBirthDate =
     values['birth_date'] ?? getValueByPath(values, `${REFUGEE_REG_ID}.birth_date`);
@@ -300,6 +376,12 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
   const arrivalBlockedByMissingDob = isArrivalDate && !dobParsed && !config['widget-readonly'];
   const arrivalInfo = isArrivalDate
     ? validateArrivalAgainstDob(rawBirthDate, rawArrivalDate)
+    : null;
+  const enrolmentInfo = isEnrolmentDate
+    ? validateEnrolmentDateAgainstProgramme(rawWidgetValue, selectedProgrammeDates)
+    : null;
+  const exitInfo = isExitDate
+    ? validateExitDateAgainstEnrolment(siblingEnrolmentDate, rawWidgetValue)
     : null;
 
   useEffect(() => {
@@ -373,6 +455,13 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
       }
     }
 
+    if (ddVal.length === 2 && mmVal.length === 2 && yyyyVal.length === 4) {
+      if (!parseYmd(`${yyyyVal}-${mmVal}-${ddVal}`)) {
+        setSegmentError('Please enter a valid calendar date.');
+        return;
+      }
+    }
+
     if (isBirthDate && dobParsed) {
       if (dobParsed.year < MIN_VALID_YEAR || dobParsed.year > currentYear) {
         setSegmentError(`Year must be between ${MIN_VALID_YEAR} and ${currentYear}.`);
@@ -406,11 +495,15 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
   };
 
   useEffect(() => {
-    if (!isBirthDate && !isArrivalDate && !isExpiryDate && !isPastOnly) return;
+    if (!isBirthDate && !isArrivalDate && !isExpiryDate && !isPastOnly && !isEnrolmentDate && !isExitDate) return;
     checkSegments();
-  }, [rawBirthDate, rawArrivalDate, rawWidgetValue, isBirthDate, isArrivalDate, isExpiryDate, isPastOnly]);
+  }, [rawBirthDate, rawArrivalDate, rawWidgetValue, selectedProgramme, siblingEnrolmentDate, isBirthDate, isArrivalDate, isExpiryDate, isPastOnly, isEnrolmentDate, isExitDate]);
 
-  const effectiveError = segmentError || (isArrivalDate ? arrivalInfo?.error ?? null : null);
+  const effectiveError =
+    segmentError ||
+    (isArrivalDate ? arrivalInfo?.error ?? null : null) ||
+    (isEnrolmentDate ? enrolmentInfo?.error ?? null : null) ||
+    (isExitDate ? exitInfo?.error ?? null : null);
   const helperNode = (
     <>
       {effectiveError && <p className="owt-field-error text-sm mt-1">{effectiveError}</p>}
@@ -419,6 +512,9 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
       )}
       {!effectiveError && isArrivalDate && arrivalInfo?.warning && (
         <p className="text-xs text-amber-700 mt-1">{arrivalInfo.warning}</p>
+      )}
+      {!effectiveError && isEnrolmentDate && enrolmentInfo?.helperText && (
+        <p className="text-xs owt-text-muted mt-1">{enrolmentInfo.helperText}</p>
       )}
     </>
   );
@@ -430,7 +526,9 @@ function ValidatedDateWidget({ config }: { config: BaseWidgetConfig }) {
       onBlur={() => setTimeout(checkSegments, 0)}
     >
       <DateInputWidget config={config} />
-      {(effectiveError || (isArrivalDate && (arrivalInfo?.helperText || arrivalInfo?.warning))) &&
+      {(effectiveError ||
+        (isArrivalDate && (arrivalInfo?.helperText || arrivalInfo?.warning)) ||
+        (isEnrolmentDate && enrolmentInfo?.helperText)) &&
         (errorSlot ? createPortal(helperNode, errorSlot) : helperNode)}
     </div>
   );

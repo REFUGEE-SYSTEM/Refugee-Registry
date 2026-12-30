@@ -13,6 +13,7 @@ from openg2p_registry_refugee_extension.app import (
 )
 from openg2p_registry_refugee_extension.register_domain.services.g2p_register_domain_service_programme_enrolment import (
     validate_enrolment_dates,
+    validate_programme_active,
     validate_programme_present,
 )
 from openg2p_registry_refugee_extension.register_domain.services.g2p_register_domain_service_refugee import (
@@ -71,9 +72,58 @@ class EnrolmentDateValidationTests(unittest.TestCase):
         with self.assertRaises(Exception):
             validate_enrolment_dates({"enrolment_date": "2027-01-01"}, self.TODAY)
 
-    def test_exit_before_enrolment_rejected(self):
+    def test_exit_before_or_equal_enrolment_rejected(self):
         with self.assertRaises(Exception):
             validate_enrolment_dates({"enrolment_date": "2025-06-01", "exit_date": "2025-01-01"}, self.TODAY)
+        with self.assertRaises(Exception):
+            validate_enrolment_dates({"enrolment_date": "2025-06-01", "exit_date": "2025-06-01"}, self.TODAY)
+
+    def test_invalid_enrolment_or_exit_date_rejected(self):
+        for bad in ("2026-02-31", "not-a-date"):
+            with self.assertRaises(Exception):
+                validate_enrolment_dates({"enrolment_date": bad}, self.TODAY)
+            with self.assertRaises(Exception):
+                validate_enrolment_dates({"enrolment_date": "2025-01-01", "exit_date": bad}, self.TODAY)
+
+    def test_exit_without_enrolment_rejected(self):
+        with self.assertRaises(Exception):
+            validate_enrolment_dates({"exit_date": "2025-06-01"}, self.TODAY)
+
+    def test_inactive_programme_rejected(self):
+        for status in ("PAUSED", "CLOSED", "DRAFT", "INACTIVE", "SUSPENDED"):
+            with self.assertRaises(Exception):
+                validate_programme_active({"programme": "aaaa", "edit_action": "ADD"}, status)
+        validate_programme_active({"programme": "aaaaa", "edit_action": "ADD"}, "ACTIVE")
+        validate_programme_active({"edit_action": "UPDATE", "exit_date": "2026-12-17"}, "PAUSED")
+        validate_programme_active({"programme": "aaaa", "edit_action": "DELETE"}, "PAUSED")
+
+    def test_before_programme_create_date_rejected(self):
+        with self.assertRaises(Exception):
+            validate_enrolment_dates(
+                {"enrolment_date": "2026-12-01"},
+                self.TODAY,
+                programme_dates=(date(2026, 12, 2), None),
+            )
+
+    def test_after_programme_closing_date_rejected(self):
+        with self.assertRaises(Exception):
+            validate_enrolment_dates(
+                {"enrolment_date": "2026-12-02"},
+                self.TODAY,
+                programme_dates=(date(2026, 11, 1), date(2026, 12, 1)),
+            )
+
+    def test_within_programme_dates_and_no_closing_date_accepted(self):
+        validate_enrolment_dates(
+            {"enrolment_date": "2026-11-15"},
+            self.TODAY,
+            programme_dates=(date(2026, 11, 1), date(2026, 12, 1)),
+        )
+        validate_enrolment_dates(
+            {"enrolment_date": "2026-12-02"},
+            self.TODAY,
+            programme_dates=(date(2026, 11, 1), None),
+        )
 
 
 class RetiredColumnMigrationSqlTests(unittest.TestCase):

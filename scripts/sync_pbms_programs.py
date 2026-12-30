@@ -29,13 +29,20 @@ def _handle_signal(signum, _frame):
     _running = False
 
 
-def fetch_pbms_programs(url: str) -> List[Tuple[str, str, int]]:
+def fetch_pbms_programs(url: str) -> List[Tuple[str, str, int, object, object, str]]:
     req = urllib.request.Request(url, headers={"Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=5) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     programs = data.get("programs", [])
     return [
-        (p["value_id"], p["program_mnemonic"].strip(), int(p["sort_order"]))
+        (
+            p["value_id"],
+            p["program_mnemonic"].strip(),
+            int(p["sort_order"]),
+            p.get("create_date") or None,
+            p.get("closing_date") or None,
+            p.get("program_status") or "ACTIVE",
+        )
         for p in programs
         if p.get("value_id") and p.get("program_mnemonic")
     ]
@@ -43,26 +50,30 @@ def fetch_pbms_programs(url: str) -> List[Tuple[str, str, int]]:
 
 def sync_once(pbms_url: str, mds_params: dict) -> bool:
     desired = fetch_pbms_programs(pbms_url)
-    desired_map = {vid: (mnemonic, sort_order) for vid, mnemonic, sort_order in desired}
+    desired_map = {
+        vid: (mnemonic, sort_order, create_date, closing_date, prog_status)
+        for vid, mnemonic, sort_order, create_date, closing_date, prog_status in desired
+    }
 
     with psycopg2.connect(**mds_params) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT value_id, value_code, value_display, sort_order
+                SELECT value_id, value_code, value_display, sort_order,
+                       valid_from::text, valid_to::text
                 FROM g2p_attribute_values
                 WHERE attribute_id = 'PROGRAMME'
                 ORDER BY sort_order ASC NULLS LAST, value_id ASC
                 """
             )
             existing_map = {
-                vid: (vcode, vdisp, sort_order)
-                for vid, vcode, vdisp, sort_order in cur.fetchall()
+                vid: (vcode, vdisp, sort_order, v_from, v_to)
+                for vid, vcode, vdisp, sort_order, v_from, v_to in cur.fetchall()
             }
 
             expected_state = {
-                vid: (mnemonic, mnemonic, sort_order)
-                for vid, (mnemonic, sort_order) in desired_map.items()
+                vid: (mnemonic, mnemonic, sort_order, create_date, closing_date)
+                for vid, (mnemonic, sort_order, create_date, closing_date, _) in desired_map.items()
             }
             if existing_map == expected_state:
                 return False
@@ -81,27 +92,35 @@ def sync_once(pbms_url: str, mds_params: dict) -> bool:
                     "DELETE FROM g2p_attribute_values WHERE attribute_id = 'PROGRAMME'"
                 )
 
-            for vid, mnemonic, sort_order in desired:
+            for vid, mnemonic, sort_order, create_date, closing_date, prog_status in desired:
+                attrs_json = json.dumps({
+                    "create_date": create_date,
+                    "closing_date": closing_date,
+                    "program_status": prog_status,
+                })
                 cur.execute(
                     """
                     INSERT INTO g2p_attribute_values (
                         value_id, attribute_id, value_code, value_display,
-                        sort_order, display_name_i18n
+                        sort_order, display_name_i18n, valid_from, valid_to, attributes
                     )
-                    VALUES (%s, 'PROGRAMME', %s, %s, %s, '{}'::jsonb)
+                    VALUES (%s, 'PROGRAMME', %s, %s, %s, '{}'::jsonb, %s::date, %s::date, %s::jsonb)
                     ON CONFLICT (value_id, attribute_id) DO UPDATE SET
                         value_code = EXCLUDED.value_code,
                         value_display = EXCLUDED.value_display,
-                        sort_order = EXCLUDED.sort_order
+                        sort_order = EXCLUDED.sort_order,
+                        valid_from = EXCLUDED.valid_from,
+                        valid_to = EXCLUDED.valid_to,
+                        attributes = EXCLUDED.attributes
                     """,
-                    (vid, mnemonic, mnemonic, sort_order),
+                    (vid, mnemonic, mnemonic, sort_order, create_date, closing_date, attrs_json),
                 )
         conn.commit()
 
     logger.info(
         "Synced %d PBMS program(s) to Registry PROGRAMME codelist: %s",
         len(desired),
-        [m for _, m, _ in desired],
+        [m for _, m, _, _, _, _ in desired],
     )
     return True
 
