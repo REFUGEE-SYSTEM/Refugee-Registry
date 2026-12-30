@@ -22,9 +22,14 @@ from .register_domain.services.location_lookup import validate_and_normalize_loc
 
 _logger = logging.getLogger(__name__)
 _INSTALLED = False
+_MINIO_PATCHED = False
 
 
 def _patch_minio_public_url() -> None:
+    global _MINIO_PATCHED
+    if _MINIO_PATCHED:
+        return
+    _MINIO_PATCHED = True
     from openg2p_registry_core.helpers.document.minio_client import MinioClient
 
     orig_init = MinioClient.__init__

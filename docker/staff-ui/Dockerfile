@@ -12,6 +12,7 @@ COPY ui/staff-ui/overrides ./overrides
 
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm install
+COPY import-templates/refugee_intake_import_template.csv ./.app/public/import-templates/
 RUN npm run build \
  && mkdir -p /out \
  && cp -a .app/.next/standalone/. /out/ \
